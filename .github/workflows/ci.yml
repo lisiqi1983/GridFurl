@@ -1,0 +1,117 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: Native and Python / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Build shared library and run conformance tests
+        run: |
+          python -m pip install numpy ninja
+          cmake -S . -B out/shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DGRIDFURL_BUILD_BENCH=ON
+          cmake --build out/shared --parallel 3
+          ctest --test-dir out/shared --output-on-failure
+          python tests/test_python.py
+          cmake --install out/shared --prefix "$PWD/out/install"
+          out/install/bin/gridfurl --version
+      - name: Exercise synthetic cases and documentation examples
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          python tools/example_bench.py out/shared/gridfurl_bench --threads 2 >out/cases.json
+          python tests/docs.py out/shared/gridfurl
+
+  windows:
+    name: Windows UCRT64
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-numpy
+      - name: Build standalone CLI and shared library
+        shell: msys2 {0}
+        run: |
+          set -eu
+          cmake -S . -B out/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DGRIDFURL_BUILD_BENCH=ON
+          cmake --build out/native --parallel 3
+          ctest --test-dir out/native --output-on-failure
+          cmake -S . -B out/shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF
+          cmake --build out/shared --parallel 3
+          python tests/test_python.py
+
+  portable:
+    name: Portable decoder / ASan and UBSan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CC: clang
+      CXX: clang++
+      ASAN_OPTIONS: quarantine_size_mb=48
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the portable path and malformed inputs
+        run: |
+          cmake -S . -B out/san -DCMAKE_BUILD_TYPE=RelWithDebInfo -DGRIDFURL_DISPATCH=OFF -DGRIDFURL_SANITIZE=ON
+          cmake --build out/san --parallel 3
+          ctest --test-dir out/san --output-on-failure
+
+  browser:
+    name: WebAssembly and offline viewer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Check Wasm against native output and exercise HTTP ranges
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18
+          cmake -S . -B out/native -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build out/native --parallel 3
+          python3 tools/build_web.py --clang clang++-18 --ld wasm-ld-18
+          node tests/web.mjs out/native/gridfurl out/web
+      - name: Test the offline viewer on desktop and mobile layouts
+        run: |
+          node examples/build_demo.mjs out/native/gridfurl out/web out/GridFurl.html
+          npm install --no-save --no-audit --no-fund --ignore-scripts playwright-core@1.60.0
+          ./node_modules/.bin/playwright-core install --with-deps chromium webkit
+          node tests/viewer.cjs

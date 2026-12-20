@@ -1,0 +1,29 @@
+name: Bug report / 问题反馈
+description: Report a reproducible problem with the codec, tools or documentation.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English and Chinese are welcome. Please use [private reporting](https://github.com/lisiqi1983/GridFurl/security/advisories/new) for security issues. Do not attach private data.
+        欢迎用中文或英文反馈。请勿上传私有数据，安全问题请通过上述链接私密提交。
+  - type: input
+    id: version
+    attributes:
+      label: Version and environment / 版本和运行环境
+      description: GridFurl release or commit, OS, architecture, compiler, Python or browser where relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduction steps / 复现步骤
+      description: Include a minimal command or synthetic data generator. For compression, include shape, profile and error bound.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and observed behavior / 预期和实测结果
+      description: Include error messages or measured differences after removing private paths and identifiers.
+    validations:
+      required: true

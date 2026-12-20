@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>GridFurl · 格网查看器</title>
+<style>
+:root{--ink:#132f36;--faded:#576e74;--line:#d6e0df;--green:#006d63;--base:#f1f5f3;--mint:#e1f2eb}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.55 system-ui,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--base);font-variant-numeric:tabular-nums}
+header{background:white;border-bottom:1px solid var(--line)}
+.wrap{width:min(1220px,94%);margin:auto}
+.bar,.row,.tools,.brand,.flex,.buttons,.timeline,.safe{display:flex;align-items:center}
+.bar{min-height:74px;justify-content:space-between;gap:10px}
+.brand{font-size:25px;font-weight:730;letter-spacing:-1.2px;gap:10px}
+.brand svg{width:35px;height:35px}
+.brand span{font-size:14px;font-weight:500;letter-spacing:.05em;color:var(--faded);padding:1px 0 1px 16px;border-left:1px solid var(--line);margin-left:6px}
+.safe{color:var(--faded);margin-right:12px;font-size:13px;gap:6px}
+.safe::before{content:'';width:7px;height:7px;background:#139379;border-radius:50%}
+button,.file{cursor:pointer;font:inherit;font-weight:570;color:var(--ink);background:white;min-height:40px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 14px;border:1px solid var(--line);transition:background .15s}
+button:hover,.file:hover{background:#e7f3ef}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible,.file:focus-within,canvas:focus-visible{outline:3px solid #2c98c9;outline-offset:3px}
+.file{background:var(--ink);color:white;position:relative;border-color:var(--ink);overflow:hidden}
+.file:hover{background:var(--green)}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;font-size:0}
+[hidden]{display:none!important}
+.row{justify-content:space-between;gap:12px}
+.flex{gap:9px}
+h1,h2,p{margin:0}
+h1{font-size:26px;line-height:1.28;letter-spacing:-.03em;overflow-wrap:anywhere}
+h2{font-size:17px;letter-spacing:-.2px}
+.muted,small,.note{color:var(--faded)}
+small,.note{font-size:12px}
+.title{margin:28px 0 20px}
+#subtitle{margin-top:6px;font-size:13px}
+.buttons{gap:4px;padding:4px;border:1px solid var(--line);background:#e8efed;border-radius:11px;flex-shrink:0}
+.buttons button{border:0;padding:7px 17px;min-height:34px;border-radius:7px;background:none;color:var(--faded)}
+.buttons button[aria-pressed=true]{background:white;color:var(--green);box-shadow:0 1px 4px #24413b18;font-weight:680}
+.layout{display:grid;grid-template-columns:minmax(0,1.95fr) minmax(332px,1fr);gap:18px;align-items:start}
+.panel{background:white;border:1px solid var(--line);border-radius:17px;box-shadow:0 2px 5px #123f3610;min-width:0}
+.view{padding:18px 20px 16px}
+#mapWrap{border-radius:11px;overflow:hidden;background:#e6edeb;position:relative}
+#map{display:block;width:100%;aspect-ratio:241/129;touch-action:pan-y;cursor:crosshair}
+#map:focus-visible{outline-offset:-4px}
+#mapTag{position:absolute;top:12px;left:12px;pointer-events:none;background:#133037e8;border-radius:6px;color:white;font:600 13px/1.5 ui-monospace,monospace;padding:4px 10px}
+#scale{height:9px;border-radius:5px;margin:17px 0 4px}
+#ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--faded)}
+.timeline{gap:14px;padding:13px 0 0}
+#play{flex-shrink:0;background:var(--green);color:white;border:0;width:40px;padding:0;font-size:15px}
+#slider{width:100%;accent-color:var(--green);margin:0;min-height:40px;cursor:pointer}
+#time{font-weight:650;min-width:60px;text-align:right}
+#readout{margin-top:10px;display:flex;gap:10px;justify-content:space-between;align-items:baseline;padding:10px 14px;background:#f0f6f3;border-radius:9px;flex-wrap:wrap}
+#readout strong{font-size:16px;font-weight:650;color:var(--green)}
+#readout span{color:var(--faded);font-size:13px}
+#hint{margin-top:12px;text-align:center}
+.side{display:flex;flex-direction:column;gap:16px;min-width:0}
+.card{padding:19px 21px}
+.tag{background:var(--mint);color:#075d50;padding:4px 8px;border-radius:6px;font-size:12px;font-weight:620;letter-spacing:.02em}
+#levels{margin-top:14px;width:100%}
+#levels button{flex:1;padding-inline:6px}
+#ratio{font-size:39px;font-weight:720;letter-spacing:-1.7px;line-height:1.15;color:var(--green)}
+.ratioLine{display:flex;align-items:baseline;gap:12px;margin:15px 0 7px}
+#sizes{display:flex;align-items:center;gap:11px;font-size:15px;font-weight:590}
+#sizes span{font-weight:400;color:#829593}
+.detail{margin-top:13px;padding-top:12px;border-top:1px solid #e5ecea;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.detail p,.numbers p{font-size:12px;color:var(--faded);margin-bottom:2px}
+.detail strong,.numbers strong{font-size:17px;font-weight:640}
+#export{margin-top:16px;width:100%;color:var(--green);background:#f8fbfa}
+#export:hover{background:var(--mint)}
+#plot{width:100%;height:88px;margin:10px 0 0;display:block}
+.numbers{display:flex;justify-content:space-between;gap:4px}
+.numbers strong{font-size:16px}
+#cell{font-family:ui-monospace,monospace}
+footer{padding:21px 0 28px;display:flex;flex-wrap:wrap;gap:7px;justify-content:space-between;color:var(--faded);font-size:12px}
+.alert{padding:12px;background:#fff1da;color:#84450b;border:1px solid #eac891;border-radius:9px;margin:12px 0;overflow-wrap:anywhere}
+#back{flex-shrink:0}
+@media(max-width:920px){
+.layout{grid-template-columns:minmax(0,1fr)}
+.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{padding:17px}
+}
+@media(max-width:700px){
+.wrap{width:calc(100% - 28px)}
+.bar{min-height:63px}
+.brand{font-size:23px;gap:7px}.brand svg{width:30px;height:30px}
+.brand span,.safe{display:none}
+button,.file{font-size:13px;min-height:42px}
+h1{font-size:21px}
+.title{align-items:stretch;flex-direction:column;gap:12px;margin:18px 0 12px}
+#subtitle{font-size:12px;margin-top:4px}
+.buttons{flex:1}.buttons button{flex:1;min-height:36px;padding:7px}
+.view{padding:10px 10px 13px}
+#mapTag{top:8px;left:8px;padding:3px 7px;font-size:11px}
+#scale{margin-top:12px;height:8px}
+.timeline{gap:10px;padding-top:5px}#readout{gap:4px;margin:3px 0 6px;padding:7px 8px}#readout strong{font-size:14px}#readout span{font-size:11px}#hint{margin-top:5px;font-size:11px}
+.side{display:flex;gap:12px}.layout{gap:12px}.card{padding:16px}
+.ratioLine{margin:12px 0 4px}
+#ratio{font-size:34px}
+#levels{margin-top:11px}
+footer{padding:16px 0 24px;font-size:11px}
+}
+.credits{font-size:12px;margin:-10px 0 25px;color:var(--faded)}
+.credits summary{cursor:pointer;width:fit-content}
+.credits pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:white;border-radius:8px}
+#language{padding:7px 10px;min-width:44px}
+.timeline input{min-width:0}
+.numbers>div,.detail>div{min-width:0;overflow-wrap:anywhere}
+#ticks{gap:5px;flex-wrap:wrap}
+#readout{overflow-wrap:anywhere}
+@media(max-width:780px){
+.safe,.brand span{display:none}
+}
+@media(max-width:580px){
+.tools{gap:6px}
+.tools button,.file{padding:6px 10px}
+#language{padding-inline:6px;min-width:38px}
+.detail strong,.numbers strong{font-size:15px}
+#ticks{font-size:11px}
+}
+@media(max-width:410px){
+.file svg{display:none}
+.bar{gap:4px}
+.brand{font-size:21px;gap:5px}
+.brand svg{width:25px;height:25px}
+.tools button,.file{padding-inline:8px}
+#readout{gap:4px 7px}
+}
+@media(max-width:364px){
+.brand{font-size:20px}
+.brand svg{display:none}
+.tools button,.file,#language{padding-inline:6px}
+.tools{gap:5px}
+.buttons button{padding-inline:3px;font-size:12px}
+}
+</style>
+<header>
+<div class="wrap bar">
+  <div class="brand"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+    <rect width="40" height="40" rx="11" fill="#006d63"/>
+    <g stroke="#f2fff9" stroke-width="2.2" stroke-linecap="round">
+    <path d="M8 14C18 16 21 4 32 9"/><path d="M8 20C18 22 21 10 32 15"/>
+    <path d="M8 26C18 28 21 16 32 21"/><path d="M8 32C18 34 21 22 32 27" opacity=".56"/>
+    </g></svg>GridFurl<span data-en="Grid viewer">格网查看器</span></div>
+  <div class="tools flex">
+    <div class="safe" data-en="On-device decoding">本地解码</div>
+    <button id="language" lang="en" aria-label="Switch to English">EN</button>
+    <button id="back" hidden data-en="Demo">示例</button>
+    <label class="file"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 16V4h6l2 2h8v10H2Z"/><path d="M2 16l3-7h14l-2 7Z"/></svg><span data-en="Open .gfz">打开 .gfz</span><input type="file" accept=".gfz" id="file"></label>
+  </div>
+</div>
+</header>
+<main class="wrap">
+  <div class="row title">
+    <div><h1 id="title">山地气温场</h1><p class="muted" id="subtitle">正在加载本地示例…</p></div>
+    <div class="buttons" id="modes" aria-label="显示内容" data-label="View">
+      <button data-id="decoded" aria-pressed="true" data-en="Decoded">重建值</button>
+      <button data-id="error" aria-pressed="false" data-en="Abs. error">绝对误差</button>
+      <button data-id="source" aria-pressed="false" data-en="Original">原始值</button>
+    </div>
+  </div>
+  <div class="alert" id="alert" role="alert" hidden></div>
+  <div class="layout">
+    <section class="panel view" aria-label="格网数据" data-label="Grid">
+      <div id="mapWrap"><canvas id="map" role="img" tabindex="0" aria-label="格网热力图，支持方向键选择位置" data-label="Grid heatmap. Move the cursor with the arrow keys."></canvas><div id="mapTag"></div></div>
+      <div id="scale"></div><div id="ticks"></div>
+      <div class="timeline" id="timeline">
+        <button id="play" aria-label="播放" title="播放">▶</button>
+        <input type="range" id="slider" aria-label="时间步" data-label="Time step" min="0" max="23" value="14">
+        <span id="time">14:00</span>
+      </div>
+      <div id="readout" aria-live="polite"><span id="point"></span><strong id="value"></strong><span id="delta"></span></div>
+      <p class="note" id="hint">点击图中位置查看数值，拖动时间轴切换时刻。</p>
+    </section>
+    <aside class="side">
+      <section class="panel card">
+        <div class="row"><h2 data-en="Compression">压缩结果</h2><span class="tag" id="saved"></span></div>
+        <div class="buttons" id="levels" aria-label="编码档位" data-label="Compression profile">
+          <button data-id="fast" aria-pressed="false" data-en="Fast">快速</button>
+          <button data-id="balanced" aria-pressed="true" data-en="Balanced">均衡</button>
+          <button data-id="compact" aria-pressed="false" data-en="Compact">紧凑</button>
+        </div>
+        <div class="ratioLine"><span id="ratio">—</span><span class="muted" data-en="ratio">压缩比</span></div>
+        <div id="sizes"></div>
+        <div class="detail" id="detail"></div>
+        <button id="export" data-en="Download sample .gfz">下载当前示例 .gfz</button>
+      </section>
+      <section class="panel card">
+        <div class="row"><h2 id="probeTitle">单点气温</h2><small id="cell"></small></div>
+        <canvas id="plot" role="img" aria-label="所选位置的变化曲线" data-label="Values at the selected position"></canvas>
+        <div class="numbers" id="nums"></div>
+      </section>
+    </aside>
+  </div>
+  <footer><span id="explain">示例为合成数据。文件大小包括索引与校验信息。</span><span id="foot">GridFurl · 本地运行</span></footer>
+  <details class="credits"><summary data-en="Copyright and license">版权与许可</summary><pre>/*NOTICES*/</pre></details>
+</main>
+<script type="module">
+/*FIELD_MODULE*/
+const assets=/*DEMO_PAYLOAD*/;
+const $=id=>document.getElementById(id);
+const bytes=b64=>Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const fmt=n=>!Number.isFinite(n)?(Number.isNaN(n)?'NaN':String(n)):
+  (Math.abs(n)>=10000 || (n!==0 && Math.abs(n)<.0001))?n.toExponential(3):n.toFixed(4);
+const size=n=>n>=1e9?(n/1e9).toFixed(2)+' GB':n>=1e6?(n/1e6).toFixed(2)+' MB':n>=1000?(n/1000).toFixed(2)+' KB':n+' B';
+const palette=['#203d79','#306cad','#48a5c0','#92d0c0','#d9e9c3','#fff1b6','#feb96b','#ec7146','#a82e3b'];
+const amber=['#112f53','#166687','#239e96','#94cea4','#f6d285','#f89748','#d64e2f'];
+const swatch=document.createElement('canvas'),chart=document.createElement('canvas');
+let api,wasm,source,reader,decoded,series,image,level='balanced',mode='decoded';
+let h,w,n,row=65,col=152,t=14,file=null,epoch=0,frameId=0,cellId=0,timer=0,lo,hi;
+let running=false,cache=null,effectiveMin,effectiveMax;
+let chinese=/^zh/i.test(navigator.language),lastStats,wasmBytes=0;
+const tr=(zh,en)=>chinese?zh:en;
+function translate() {
+  document.documentElement.lang=tr('zh-CN','en');
+  document.title='GridFurl · '+tr('格网查看器','Grid viewer');
+  const toggle=$('language');
+  toggle.textContent=tr('EN','中文');
+  toggle.lang=tr('en','zh-CN');
+  toggle.setAttribute('aria-label',tr('Switch to English','切换为中文'));
+  for(const el of document.querySelectorAll('[data-en]')) {
+    if(!el.dataset.zh)el.dataset.zh=el.textContent;
+    el.textContent=tr(el.dataset.zh,el.dataset.en);
+  }
+  for(const el of document.querySelectorAll('[data-label]')) {
+    if(!el.dataset.labelZh)el.dataset.labelZh=el.getAttribute('aria-label');
+    el.setAttribute('aria-label',tr(el.dataset.labelZh,el.dataset.label));
+  }
+  $('foot').textContent='GridFurl v1  ·  Wasm '+size(wasmBytes)+'  ·  '+tr('全程离线','Offline');
+  const play=running?tr('暂停','Pause'):tr('播放','Play');
+  $('play').title=play;
+  $('play').setAttribute('aria-label',play);
+  if(reader)labels();
+  if(image) {
+    if(lastStats)summary(...lastStats);
+    updateTime();paint();showNumbers();plot();
+  }
+}
+function labels() {
+  $('title').textContent=file?file.name:tr('山地气温场','Mountain air temperature');
+  $('subtitle').textContent=(file?tr('本地文件','Local file'):tr('合成示例','Synthetic field'))+'  ·  '+reader.shape.slice(3-reader.rank).join(' × ')+
+    '  ·  Float32'+(file?'':tr('  ·  误差上限 0.25 °C','  ·  Error bound 0.25 °C'));
+  $('probeTitle').textContent=file?(n>1?tr('单点序列','Point series'):tr('当前行剖面','Row profile')):tr('单点气温 / °C','Point temperature / °C');
+  $('explain').textContent=file?tr('文件只在当前设备读取。灰色表示非有限值，位置从 0 开始编号。','Files stay on your device. Gray marks nonfinite values. Indices start at zero.'):
+    tr('合成示例的误差由原始值逐点计算。压缩大小包含索引、码表与校验信息。','Errors are measured against the synthetic source. File sizes include the index, tables and checksums.');
+  $('hint').textContent=n>1?
+    tr('点击图中位置查看数值，拖动时间轴切换'+(file?'切片。':'时刻。'),
+       'Select a point to inspect it. Drag the slider to change '+(file?'slices.':'the time.')):
+    tr('点击图中位置或使用键盘方向键查看数值。','Select a point or use the arrow keys to inspect values.');
+}
+function fail(e) {
+  pause();
+  $('alert').hidden=false;
+  $('alert').textContent=tr('无法读取所选内容。','Could not read the selection. ')+e.message;
+}
+function state(id,key) {
+  for(const b of $(id).children)b.setAttribute('aria-pressed',String(b.dataset.id===key));
+}
+function values(id,items) {
+  const all=items.map(([name,value])=>{
+    const d=document.createElement('div'),p=document.createElement('p'),s=document.createElement('strong');
+    p.textContent=name;s.textContent=value;d.append(p,s);return d;
+  });
+  $(id).replaceChildren(...all);
+}
+function extent(a,record=false) {
+  let m=Infinity,M=-Infinity;
+  for(let i=0;i<a.length;i++)if(Number.isFinite(a[i])) {m=Math.min(m,a[i]);M=Math.max(M,a[i]);}
+  if(record) {
+    effectiveMin=m===Infinity?'—':fmt(m);
+    effectiveMax=m===Infinity?'—':fmt(M);
+  }
+  if(m===Infinity)return [0,1];
+  if(m===M)return [m-Math.max(1,Math.abs(m)*.001),M+Math.max(1,Math.abs(m)*.001)];
+  return [m,M];
+}
+function summary(elapsed,peak,rmse) {
+  lastStats=[elapsed,peak,rmse];
+  const raw=h*w*n*4, ratio=raw/reader.fileBytes;
+  $('saved').textContent=ratio>=1?tr('节省 ','Saved ')+(100-100/ratio).toFixed(1)+'%':tr('增加 ','Larger by ')+(100/ratio-100).toFixed(1)+'%';
+  $('ratio').textContent=ratio.toFixed(2)+'×';
+  const arrow=document.createElement('span');arrow.textContent='⟶';
+  $('sizes').replaceChildren(size(raw),arrow,size(reader.fileBytes));
+  const ms=elapsed<.05?'< 0.05 ms':elapsed.toFixed(2)+' ms';
+  const stats=file?[[tr('误差设置','Error bound'), reader.maxError?fmt(reader.maxError):tr('逐位无损','Bit-exact')],[tr('当前切片读取','Slice read'),ms],
+    [tr('分块数量','Tiles'),String(reader.count)],[tr('索引大小','Index size'),size(reader.indexBytes)]]:
+    [[tr('最大绝对误差','Max. abs. error'),fmt(peak)+' °C'],[tr('均方根误差','RMSE'),fmt(rmse)+' °C'],
+    [tr('本次完整解码','Full decode'),ms],[tr('索引大小','Index size'),size(reader.indexBytes)]];
+  values('detail',stats);
+}
+function setup(c,W,H) {
+  const d=Math.min(devicePixelRatio||1,2);
+  c.width=Math.round(W*d);c.height=Math.round(H*d);
+  const ctx=c.getContext('2d');ctx.scale(d,d);
+  return ctx;
+}
+function curve(ctx,arr,x,y,W,H,low,high,color,lineWidth=2) {
+  const len=arr.length;
+  ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=lineWidth;
+  ctx.lineJoin='round';let gap=true;
+  const step=Math.max(1,Math.floor(len/(W*4)));
+  for(let i=0;i<len;i+=step) {
+    if(!Number.isFinite(arr[i])){gap=true;continue;}
+    const X=x+i/Math.max(1,len-1)*W,Y=y+H-(arr[i]-low)/(high-low)*H;
+    if(gap)ctx.moveTo(X,Y);else ctx.lineTo(X,Y);
+    gap=false;
+  }
+  ctx.stroke();
+}
+function marker() {
+  const c=$('map'),W=c.clientWidth,H=c.clientHeight,ctx=setup(c,W,H);
+  ctx.drawImage(chart,0,0,W,H);
+  let X=(col+.5)*W/w,Y=(row+.5)*H/h;
+  if(reader.rank===1)Y=Number.isFinite(image[col])?16+(hi-image[col])/(hi-lo)*(H-32):H/2;
+  ctx.save();ctx.shadowColor='#132f3690';ctx.shadowBlur=3;
+  ctx.beginPath();ctx.arc(X,Y,6,0,Math.PI*2);ctx.lineWidth=2;ctx.strokeStyle='#fff';ctx.stroke();
+  ctx.beginPath();ctx.arc(X,Y,3,0,Math.PI*2);ctx.fillStyle='#15343d';ctx.fill();
+  ctx.restore();
+}
+function colorTable(colors) {
+  const lut=new Uint8ClampedArray(4*256);
+  for(let i=0;i<256;i++) {
+    const at=i*(colors.length-1)/255, j=Math.min(Math.floor(at),colors.length-2), u=at-j;
+    for(let k=0;k<3;k++) {
+      const offset=1+2*k;
+      lut[i*4+k]=(1-u)*parseInt(colors[j].slice(offset,offset+2),16)+u*parseInt(colors[j+1].slice(offset,offset+2),16);
+    }
+    lut[i*4+3]=255;
+  }
+  return lut;
+}
+function contours(ctx,a,W,H) {
+  if(a.length>160000 || mode==='error' || file)return;
+  ctx.save();ctx.scale(W/w,H/h);
+  ctx.strokeStyle='#16394c45';ctx.lineWidth=.9*w/W;
+  ctx.beginPath();
+  for(let v=-5;v<=40;v+=5)for(let y=0;y<h-1;y++)for(let x=0;x<w-1;x++) {
+    const i=y*w+x;
+    const A=a[i],B=a[i+1],C=a[i+w+1],D=a[i+w];
+    if((A<v)===(B<v)&&(A<v)===(C<v)&&(A<v)===(D<v))continue;
+    const X=x+.5,Y=y+.5;let next=false;
+    const edge=(u,z)=>{if(next)ctx.lineTo(u,z);else ctx.moveTo(u,z);next=!next;};
+    if((A<v)!==(B<v))edge(X+(v-A)/(B-A),Y);
+    if((B<v)!==(C<v))edge(X+1,Y+(v-B)/(C-B));
+    if((C<v)!==(D<v))edge(X+(v-D)/(C-D),Y+1);
+    if((A<v)!==(D<v))edge(X,Y+(v-A)/(D-A));
+  }
+  ctx.stroke();ctx.restore();
+}
+function paint() {
+  if(!image)return;
+  const canvas=$('map'),W=canvas.clientWidth,H=canvas.clientHeight;
+  if(!W || !H)return;
+  const ctx=setup(chart,W,H);
+  const colors=mode==='error'?amber:palette, lut=colorTable(colors);
+  if(file)[lo,hi]=extent(image,true);
+  else [lo,hi]=mode==='error'?[0,.25]:[-10,40];
+  if(reader.rank===1) {
+    ctx.fillStyle='#eff7f5';ctx.fillRect(0,0,W,H);
+    curve(ctx,image,0,16,W,H-32,lo,hi,'#007a71',1.6);
+  } else {
+    swatch.width=w;swatch.height=h;
+    const raw=swatch.getContext('2d'), img=raw.createImageData(w,h);
+    for(let i=0;i<image.length;i++) {
+      if(!Number.isFinite(image[i])){img.data.set([195,199,204,255],4*i);continue;}
+      const j=4*Math.round(clamp((image[i]-lo)/(hi-lo),0,1)*255);
+      img.data[4*i]=lut[j];img.data[4*i+1]=lut[j+1];img.data[4*i+2]=lut[j+2];img.data[4*i+3]=255;
+    }
+    raw.putImageData(img,0,0);
+    ctx.imageSmoothingEnabled=mode!=='error';
+    ctx.drawImage(swatch,0,0,W,H);
+    contours(ctx,image,W,H);
+  }
+  $('scale').style.background='linear-gradient(90deg,'+colors.join(',')+')';
+  $('ticks').replaceChildren(...Array.from({length:6},(_,j)=>{
+    const s=document.createElement('span'),v=lo+(hi-lo)*j/5;
+    s.textContent=(file?Number(v.toPrecision(3)):mode==='error'?v.toFixed(2):v.toFixed())+(!file&&j===5?' °C':'');
+    return s;
+  }));
+  marker();
+}
+function showNumbers() {
+  if(!image)return;
+  const value=decoded?decoded[(row*w+col)*n+t]:image[row*w+col];
+  const ref=file?0:source[(row*w+col)*n+t];
+  $('cell').textContent=reader.rank===1?'['+col+']':'['+row+', '+col+']';
+  $('point').textContent=reader.rank===1?tr('位置 ','Index ')+col:tr('行 ','Row ')+row+tr(' · 列 ',' · Col ')+col;
+  $('value').textContent=fmt(image[row*w+col])+(file?'':' °C');
+  $('delta').textContent=file?'Float32':mode==='error'?tr('上限 0.25 °C','Limit 0.25 °C'):tr('误差 ','Error ')+fmt(Math.abs(ref-value));
+  values('nums',file?[[tr('重建值','Decoded'),fmt(value)],[tr('切片最小值','Slice min'),effectiveMin],[tr('切片最大值','Slice max'),effectiveMax]]:
+      [[tr('原始值','Original'),fmt(ref)],[tr('重建值','Decoded'),fmt(value)],[tr('绝对误差','Abs. error'),fmt(Math.abs(ref-value))]]);
+}
+function plot() {
+  if(!series)return;
+  const c=$('plot'),W=c.clientWidth,H=c.clientHeight,ctx=setup(c,W,H);
+  const [low,high]=extent(series);
+  ctx.strokeStyle='#dce6e4';ctx.lineWidth=1;
+  for(let i=0;i<3;i++){const y=12+i*(H-24)/2;ctx.beginPath();ctx.moveTo(4,y);ctx.lineTo(W-4,y);ctx.stroke();}
+  const idx=n>1?t:col;
+  const X=6+idx/Math.max(1,series.length-1)*(W-12);
+  ctx.strokeStyle='#8aa7a8';ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(X,5);ctx.lineTo(X,H-4);ctx.stroke();ctx.setLineDash([]);
+  curve(ctx,series,6,12,W-12,H-24,low,high,'#00756b',2.4);
+  if(Number.isFinite(series[idx])) {
+    ctx.fillStyle='#183942';ctx.strokeStyle='white';ctx.lineWidth=2;ctx.beginPath();
+    ctx.arc(X,12+(high-series[idx])/(high-low)*(H-24),5.5,0,Math.PI*2);ctx.fill();ctx.stroke();
+  }
+}
+async function probe() {
+  if(!image)return;
+  marker();showNumbers();
+  const id=++cellId;
+  if(series && series.row===row && series.col===col){plot();return;}
+  let values;
+  if(n===1)values=image.subarray(row*w,row*w+w);
+  else if(decoded)values=decoded.subarray((row*w+col)*n,(row*w+col+1)*n);
+  else if(n<=1000000)values=await reader.getSeries(row,col,4e6);
+  if(id!==cellId)return;
+  series=values;
+  if(series){series.row=row;series.col=col;}
+  $('plot').hidden=!values;
+  plot();
+}
+async function show() {
+  const id=++frameId;
+  const started=performance.now();
+  let a;
+  if(!file) {
+    a=new Float32Array(h*w);
+    for(let i=0;i<a.length;i++) {
+      const ix=i*n+t;
+      a[i]=mode==='error'?Math.abs(decoded[ix]-source[ix]):mode==='source'?source[ix]:decoded[ix];
+    }
+  } else {
+    const r=reader, rank=r.rank;
+    const countT=rank===3?Math.ceil(n/r.tile[2]):1;
+    const slice=rank===3?Math.floor(t/r.tile[2]):0;
+    if(!cache || t<cache.first || t>=cache.end) {
+      $('mapTag').textContent=tr('读取中…','Reading…');
+      // Keep consecutive slices from the same temporal block. One large
+      // plane or a bounded strip of smaller ones fits within 32 MiB.
+      const end=Math.min(n,(slice+1)*r.tile[2]);
+      const steps=Math.min(Math.max(1,Math.floor(8388608/(h*w))),end-t);
+      const first=t;
+      const planes=Array.from({length:steps},()=>new Float32Array(h*w));
+      for(let i=slice;i<r.count;) {
+        const batch=[];
+        for(let j=0;j<8 && i<r.count;j++,i+=countT)batch.push(r.getTile(i));
+        const blocks=await Promise.all(batch);
+        if(id!==frameId)return;
+        for(let j=0;j<blocks.length;j++) {
+          const b=r.locate(i-(blocks.length-j)*countT), block=blocks[j];
+          if(rank===3) {
+            for(let y=0;y<b.rows;y++)for(let x=0;x<b.cols;x++){
+              const k=(b.y+y)*w+b.x+x, p=(y*b.cols+x)*b.steps+first-b.t;
+              for(let z=0;z<steps;z++)planes[z][k]=block[p+z];
+            }
+          } else {
+            for(let x=0;x<b.cols;x++)
+              planes[0].set(block.subarray(x*b.steps,(x+1)*b.steps),(b.x+x)*w+b.t);
+          }
+        }
+      }
+      cache={first,end:first+steps,planes};
+    }
+    a=cache.planes[t-cache.first];
+    summary(performance.now()-started);
+  }
+  image=a;
+  updateTime();
+  paint();
+  await probe();
+  document.body.dataset.ready='1';
+}
+function updateTime() {
+  const time=file?String(t+1)+' / '+n:String(t).padStart(2,'0')+':00';
+  $('mapTag').textContent=file?(n===1?'Float32':tr('切片 ','Slice ')+time):time+'  ·  '+({source:tr('原始值','Original'),decoded:tr('重建值','Decoded'),error:tr('绝对误差','Abs. error')}[mode]);
+  $('time').textContent=time;
+  $('slider').value=t;
+}
+function pause() {
+  running=false;
+  clearTimeout(timer);
+  $('play').textContent='▶';$('play').title=tr('播放','Play');$('play').setAttribute('aria-label',tr('播放','Play'));
+}
+async function load(levelName,blob=null) {
+  pause();const id=++epoch;++cellId;++frameId;
+  $('alert').hidden=true;
+  let next=blob?await api.openBlob(wasm,blob):api.open(wasm,bytes(assets.levels[levelName]));
+  if(id!==epoch)return;
+  const [Y,X,T]=next.shape,rank=next.rank;
+  const [rows,cols,steps]=rank===3?[Y,X,T]:[X,T,1];
+  if(rows*cols>8388608 || cols>16384 || rows>16384 || next.count/Math.ceil(steps/next.tile[2])>65536)
+    throw Error(tr('切片过大，请使用命令行工具或 Python 分块读取。','This slice exceeds the viewer limit. Use the CLI or the Python reader.'));
+  const previous=file;
+  lastStats=null;
+  file=blob;reader=next;level=levelName;
+  h=rows;w=cols;n=steps;
+  if(file||previous){t=file?0:14;row=Math.floor(h/2);col=Math.floor(w/2);mode='decoded';}
+  labels();
+  $('back').hidden=!file;
+  for(const el of ['modes','levels','export'])$(el).hidden=!!file;
+  $('timeline').hidden=n===1;
+  $('slider').max=n-1;
+  $('map').style.aspectRatio=rank===1?'2 / 1':String(clamp(w/h,.7,2.45));
+  $('scale').hidden=rank===1;$('ticks').hidden=rank===1;
+  state('levels',level);state('modes',mode);
+  cache=null;image=null;series=null;decoded=null;
+  if(!file) {
+    const start=performance.now();
+    decoded=reader.decode();
+    const elapsed=performance.now()-start;
+    let peak=0,sse=0;
+    for(let j=0;j<decoded.length;j++){
+      const x=decoded[j]-source[j];sse+=x*x;peak=Math.max(peak,Math.abs(x));
+    }
+    if(!(peak<=reader.maxError))throw Error(tr('误差校验失败','The decoded field exceeds its error bound.'));
+    summary(elapsed,peak,Math.sqrt(sse/decoded.length));
+  }
+  await show();
+}
+function bind() {
+  $('language').onclick=()=>{chinese=!chinese;translate();};
+  for(const b of $('levels').children)b.onclick=()=>load(b.dataset.id).catch(fail);
+  for(const b of $('modes').children)b.onclick=()=>{mode=b.dataset.id;state('modes',mode);show().catch(fail);};
+  $('file').onchange=()=>{const f=$('file').files[0];if(f)load('balanced',f).catch(fail);$('file').value='';};
+  $('back').onclick=()=>load('balanced').catch(fail);
+  $('slider').oninput=()=>{pause();t=Number($('slider').value);show().catch(fail);};
+  $('play').onclick=()=>{
+    if(running)return pause();
+    running=true;
+    $('play').textContent='Ⅱ';$('play').title=tr('暂停','Pause');$('play').setAttribute('aria-label',tr('暂停','Pause'));
+    const run=async()=>{
+      if(!running)return;
+      t=(t+1)%n;
+      await show();
+      if(running)timer=setTimeout(()=>run().catch(fail),340);
+    };
+    run().catch(fail);
+  };
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
+  $('map').addEventListener('click',e=>{
+    const rect=$('map').getBoundingClientRect();
+    row=clamp(Math.floor((e.clientY-rect.top)*h/rect.height),0,h-1);
+    col=clamp(Math.floor((e.clientX-rect.left)*w/rect.width),0,w-1);
+    probe().catch(fail);
+  });
+  $('map').addEventListener('keydown',e=>{
+    const move={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]}[e.key];
+    if(!move)return;e.preventDefault();
+    row=clamp(row+move[0],0,h-1);col=clamp(col+move[1],0,w-1);probe().catch(fail);
+  });
+  $('export').onclick=()=>{
+    if(file)return;
+    const a=document.createElement('a'),url=URL.createObjectURL(new Blob([bytes(assets.levels[level])]));
+    a.href=url;a.download='GridFurl-'+level+'.gfz';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  };
+  window.addEventListener('resize',()=>{if(image){paint();plot();}});
+}
+try {
+  api=await import('data:text/javascript;base64,'+assets.js);
+  const code=bytes(assets.wasm);
+  wasm=await WebAssembly.compile(code);
+  source=makeField();
+  wasmBytes=code.length;
+  translate();
+  bind();await load('balanced');
+} catch(e){fail(e);}
+</script>
+</html>

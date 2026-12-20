@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security issue / 私密反馈安全问题
+    url: https://github.com/lisiqi1983/GridFurl/security/advisories/new
+    about: Report suspected vulnerabilities privately.

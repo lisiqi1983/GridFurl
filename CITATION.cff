@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use GridFurl in research, cite the software version and report the error bound and profile."
+type: software
+title: GridFurl
+authors:
+  - family-names: Li
+    given-names: Siqi
+version: 0.1.0
+date-released: 2026-12-20
+license: Apache-2.0
+repository-code: "https://github.com/lisiqi1983/GridFurl"
+url: "https://github.com/lisiqi1983/GridFurl/releases/tag/v0.1.0"
+abstract: >-
+  GridFurl compresses one-, two- and three-dimensional Float32 arrays with
+  a pointwise absolute error bound or bit-exact reconstruction. A tiled
+  layout supports direct access from native applications and browsers.
+keywords:
+  - scientific data compression
+  - error-bounded compression
+  - floating-point arrays
+  - WebAssembly
+  - random access

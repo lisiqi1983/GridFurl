@@ -2,6 +2,8 @@
 
 Contributions and reports in English or Chinese are welcome. 欢迎用中文或英文提交问题、测试用例、文档和代码。请使用合成样本，并注明版本、平台、误差要求和复现步骤。
 
+Please follow the [community code of conduct](CODE_OF_CONDUCT.md). 请遵守[社区行为准则](CODE_OF_CONDUCT.md#社区行为准则)。
+
 ## Before opening a change
 
 - Use [Issues](https://github.com/lisiqi1983/GridFurl/issues) for a reproducible problem or a proposal. Use [private reporting](SECURITY.md) for security concerns.
@@ -21,6 +23,8 @@ python tests/test_python.py
 python tests/docs.py out/shared/gridfurl
 python tools/example_bench.py out/shared/gridfurl_bench --threads 2
 ```
+
+See [release builds](docs/release-builds.md) for the toolchains, build commands and checks used for distributed packages.
 
 For browser changes, run the [WebAssembly and viewer checks](docs/usage.md#browser). The [CI workflow](.github/workflows/ci.yml) shows the exact build matrix, portable sanitizer configuration and browser setup. Document which checks you ran.
 

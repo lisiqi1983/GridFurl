@@ -1,6 +1,6 @@
 # 使用与构建指南
 
-[概览](../README.zh-CN.md) · [English](usage.md) · [下载 v0.1.0](https://github.com/lisiqi1983/GridFurl/releases/tag/v0.1.0) · [文件格式](format.md)
+[概览](../README.zh-CN.md) · [English](usage.md) · [下载 v0.1.0](https://github.com/lisiqi1983/GridFurl/releases/tag/v0.1.0) · [文件格式](format.md) · [首版构建与校验](release-builds.md)
 
 ## 选择安装方式
 
@@ -67,6 +67,28 @@ python tools/example_bench.py out/native/gridfurl_bench --threads 6
 - `-DGRIDFURL_COMPARE_SPERR=ON` 单独编译对比程序，需要另行提供 SPERR 和 OpenMP。常规构建默认关闭。
 
 ## Python 和 C
+
+### 用 x64 预编译包运行 C 示例
+
+请在解压包根目录运行。示例自行生成一个 97 × 125 的矩阵，压缩后再解码，逐值检查最大绝对误差是否在 0.01 以内，无需下载数据。
+
+在 Windows 的 PowerShell 中使用 MinGW-w64 GCC。将示例程序编译到 `lib` 目录，便于程序自动找到同一目录下的 DLL。
+
+```powershell
+gcc -std=c11 -DGF_SHARED -Iinclude examples/minimal.c lib/libgridfurl.dll.a -o lib/minimal.exe
+.\lib\minimal.exe
+```
+
+Linux 下编译的程序会在自身所在目录的 `lib` 子目录中寻找共享库。
+
+```sh
+cc -std=c11 -Iinclude examples/minimal.c -Llib -lgridfurl -Wl,-rpath,'$ORIGIN/lib' -o minimal
+./minimal
+```
+
+### 从源码构建 Python 接口所需的共享库
+
+安装 NumPy 后，在源码仓库根目录运行以下命令。
 
 ```sh
 cmake -S . -B out/shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON

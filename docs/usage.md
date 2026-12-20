@@ -1,6 +1,6 @@
 # Using and building GridFurl
 
-[Overview](../README.md) · [简体中文](usage.zh-CN.md) · [Download v0.1.0](https://github.com/lisiqi1983/GridFurl/releases/tag/v0.1.0) · [Byte format](format.md)
+[Overview](../README.md) · [简体中文](usage.zh-CN.md) · [Download v0.1.0](https://github.com/lisiqi1983/GridFurl/releases/tag/v0.1.0) · [Byte format](format.md) · [Release builds](release-builds.md)
 
 ## Start with a release
 
@@ -51,6 +51,28 @@ out/native/gridfurl unpack wave.gfz restored.f32
 ## C and Python
 
 The public C ABI is [include/gridfurl.h](../include/gridfurl.h). See [examples/minimal.c](../examples/minimal.c) for ownership and error checking. An indexed C reader copies the prefix and may be shared by concurrent tile decodes. Keep its lifetime longer than those calls.
+
+### Run the C example from the x64 packages
+
+Run these commands in the extracted package root. The example encodes a 97 × 125 matrix, decodes it and checks every sample against an absolute error limit of 0.01. It needs no input files.
+
+On Windows, use PowerShell with MinGW-w64 GCC available. Building the example in `lib` puts it beside the DLL.
+
+```powershell
+gcc -std=c11 -DGF_SHARED -Iinclude examples/minimal.c lib/libgridfurl.dll.a -o lib/minimal.exe
+.\lib\minimal.exe
+```
+
+On Linux, the executable below looks for the shared library in `lib` relative to its own location.
+
+```sh
+cc -std=c11 -Iinclude examples/minimal.c -Llib -lgridfurl -Wl,-rpath,'$ORIGIN/lib' -o minimal
+./minimal
+```
+
+### Build the library for Python
+
+From the source repository root, run the following commands with NumPy installed.
 
 ```sh
 cmake -S . -B out/shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON

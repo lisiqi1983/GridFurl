@@ -7,7 +7,7 @@
 
 **Compress Float32 grids and read just the part you need.** GridFurl stores a 1D, 2D or 3D array in a tiled `.gfz` file. Choose a pointwise absolute error limit or preserve every bit. A single reader handles all three profiles and both accuracy modes.
 
-[**Try the offline viewer**](https://github.com/lisiqi1983/GridFurl/releases/download/v0.1.0/GridFurl-0.1.0.html) · [Download v0.1.0](https://github.com/lisiqi1983/GridFurl/releases/tag/v0.1.0) · [User guide](docs/usage.md) · [Format](docs/format.md) · [Benchmarks](docs/benchmarks.md)
+[**Try the offline viewer**](https://github.com/lisiqi1983/GridFurl/releases/download/v0.1.0/GridFurl-0.1.0.html) · [Download v0.1.0](https://github.com/lisiqi1983/GridFurl/releases/tag/v0.1.0) · [User guide](docs/usage.md) · [Format](docs/format.md) · [Benchmarks](docs/benchmarks.md) · [Architecture](https://lisiqi1983.github.io/GridFurl/architecture.html)
 
 [![Synthetic mountain temperatures in GridFurl with a selected location, file sizes and measured errors](docs/viewer.png)](https://github.com/lisiqi1983/GridFurl/releases/download/v0.1.0/GridFurl-0.1.0.html)
 

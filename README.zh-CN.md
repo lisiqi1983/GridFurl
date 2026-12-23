@@ -7,7 +7,7 @@
 
 **压缩 Float32 网格，按需读取其中一部分。** GridFurl 将一维、二维或三维数组按块存入 `.gfz` 文件。可以指定每个数值的最大绝对误差，也可以逐位无损保存。三档编码和两种精度模式共用一个解码器。
 
-[**下载离线演示**](https://github.com/lisiqi1983/GridFurl/releases/download/v0.1.0/GridFurl-0.1.0.html) · [下载 v0.1.0](https://github.com/lisiqi1983/GridFurl/releases/tag/v0.1.0) · [使用指南](docs/usage.zh-CN.md) · [格式规范](docs/format.md) · [实测报告](docs/benchmarks.zh-CN.md)
+[**下载离线演示**](https://github.com/lisiqi1983/GridFurl/releases/download/v0.1.0/GridFurl-0.1.0.html) · [下载 v0.1.0](https://github.com/lisiqi1983/GridFurl/releases/tag/v0.1.0) · [使用指南](docs/usage.zh-CN.md) · [格式规范](docs/format.md) · [实测报告](docs/benchmarks.zh-CN.md) · [架构设计](https://lisiqi1983.github.io/GridFurl/architecture.html)
 
 [![离线查看器展示合成山地气温、选定位置、文件大小和实测误差](docs/viewer.zh-CN.png)](https://github.com/lisiqi1983/GridFurl/releases/download/v0.1.0/GridFurl-0.1.0.html)
 

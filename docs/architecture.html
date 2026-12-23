@@ -1,0 +1,1020 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GridFurl: Fast Random-Access Compression for 1D–3D Float32 Grids</title>
+  <meta name="description" content="How GridFurl compresses 1D–3D Float32 arrays with pointwise error bounds or bit-exact reconstruction, decodes at 17–19 GB/s in native C++ and 6.5 KB of Wasm, and serves random slices via single HTTP 206 byte-range requests.">
+  <link rel="canonical" href="https://lisiqi1983.github.io/GridFurl/architecture.html">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="GridFurl: Fast Random-Access Compression for 1D–3D Float32 Grids">
+  <meta property="og:description" content="Inside a tiny tiled Float32 codec: dyadic integer refinement, exact fixed-point lattice recovery, dual-lane interleaved tANS, and single-range HTTP 206 streaming.">
+  <meta property="og:url" content="https://lisiqi1983.github.io/GridFurl/architecture.html">
+  <style>
+    :root {
+      --bg: #fcfdfd;
+      --surface: #f2f6f6;
+      --surface-alt: #f8f9fa;
+      --border: #d4dde0;
+      --ink: #182226;
+      --muted: #526269;
+      --accent: #006d63;
+      --accent-soft: #e3f2f0;
+      --amber: #8f4f00;
+      --amber-soft: #fcf3e3;
+      --code-bg: #161d21;
+      --code-ink: #e4ecef;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --serif: Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html {
+      font-size: 16px;
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--serif);
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 44px 20px 80px;
+    }
+
+    header {
+      margin-bottom: 30px;
+      padding-bottom: 22px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .eyebrow {
+      font-family: var(--sans);
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+
+    h1 {
+      font-family: var(--sans);
+      font-size: clamp(1.75rem, 3.6vw, 2.35rem);
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+      margin: 0 0 14px;
+      color: #0e171a;
+    }
+
+    .lead {
+      font-family: var(--sans);
+      font-size: 1.06rem;
+      line-height: 1.55;
+      color: var(--muted);
+      margin: 0 0 16px;
+    }
+
+    .meta {
+      font-family: var(--sans);
+      font-size: 0.85rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 16px;
+    }
+
+    .meta a {
+      color: var(--accent);
+      text-decoration: none;
+      border-bottom: 1px solid transparent;
+    }
+
+    .meta a:hover { border-bottom-color: var(--accent); }
+
+    h2 {
+      font-family: var(--sans);
+      font-size: 1.38rem;
+      line-height: 1.28;
+      letter-spacing: -0.01em;
+      margin: 44px 0 14px;
+      padding-top: 8px;
+      color: #0f1a1e;
+    }
+
+    h3 {
+      font-family: var(--sans);
+      font-size: 1.04rem;
+      line-height: 1.35;
+      margin: 26px 0 8px;
+      color: #162429;
+    }
+
+    p {
+      margin: 0 0 16px;
+      font-size: 1.01rem;
+    }
+
+    ul {
+      margin: 0 0 18px;
+      padding-left: 22px;
+    }
+
+    li {
+      margin-bottom: 8px;
+    }
+
+    a {
+      color: var(--accent);
+      text-underline-offset: 2px;
+    }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.86em;
+      background: var(--surface);
+      padding: 1px 5px;
+      border-radius: 3px;
+      color: #143633;
+    }
+
+    pre {
+      background: var(--code-bg);
+      color: var(--code-ink);
+      padding: 15px 16px;
+      border-radius: 6px;
+      overflow-x: auto;
+      line-height: 1.5;
+      margin: 18px 0 22px;
+      font-size: 0.82rem;
+    }
+
+    pre code {
+      background: transparent;
+      color: inherit;
+      padding: 0;
+      font-size: inherit;
+    }
+
+    .code-cap {
+      font-family: var(--sans);
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin: 18px 0 -12px;
+    }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin: 24px 0 28px;
+    }
+
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--accent);
+      border-radius: 5px;
+      padding: 13px 14px;
+      font-family: var(--sans);
+    }
+
+    .stat .val {
+      font-size: 1.08rem;
+      font-weight: 700;
+      color: #0e171a;
+      line-height: 1.25;
+      margin-bottom: 4px;
+    }
+
+    .stat .lbl {
+      font-size: 0.8rem;
+      line-height: 1.38;
+      color: var(--muted);
+    }
+
+    .callout {
+      background: var(--accent-soft);
+      border-left: 3px solid var(--accent);
+      border-radius: 0 5px 5px 0;
+      padding: 13px 16px;
+      margin: 22px 0;
+      font-family: var(--sans);
+      font-size: 0.93rem;
+      line-height: 1.55;
+      color: #123330;
+    }
+
+    .callout.warn {
+      background: var(--amber-soft);
+      border-left-color: var(--amber);
+      color: #4f2c00;
+    }
+
+    figure {
+      margin: 26px 0;
+      padding: 14px 12px 10px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+
+    figure svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    figcaption {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid #e7ecee;
+      font-family: var(--sans);
+      font-size: 0.82rem;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      margin: 18px 0 24px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #fff;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--sans);
+      font-size: 0.86rem;
+      line-height: 1.38;
+      min-width: 540px;
+    }
+
+    thead th {
+      background: var(--surface);
+      color: #162429;
+      font-weight: 600;
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    tbody td {
+      padding: 8px 10px;
+      border-bottom: 1px solid #e8eef0;
+      vertical-align: top;
+    }
+
+    tbody tr:last-child td { border-bottom: none; }
+
+    th.num, td.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    tr.highlight td {
+      background: #f0f8f7;
+      font-weight: 600;
+    }
+
+    .table-title {
+      font-family: var(--sans);
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: #24363d;
+      margin: 22px 0 -10px;
+    }
+
+    .math-inline {
+      font-family: var(--mono);
+      font-size: 0.89em;
+      white-space: nowrap;
+    }
+
+    .case-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 18px 18px 6px;
+      margin: 20px 0 24px;
+    }
+
+    .links-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin: 18px 0 24px;
+      font-family: var(--sans);
+    }
+
+    .link-card {
+      display: block;
+      text-decoration: none;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 11px 13px;
+      color: var(--ink);
+    }
+
+    .link-card:hover {
+      border-color: var(--accent);
+      background: var(--surface);
+    }
+
+    .link-card strong {
+      display: block;
+      font-size: 0.9rem;
+      color: var(--accent);
+      margin-bottom: 2px;
+    }
+
+    .link-card span {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+
+    footer {
+      margin-top: 46px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-family: var(--sans);
+      font-size: 0.82rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    @media (max-width: 640px) {
+      main { padding: 28px 16px 60px; }
+      .summary-grid { grid-template-columns: 1fr; }
+      .links-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="eyebrow">Systems &amp; Compression Engineering</div>
+      <h1>GridFurl: Fast Random-Access Compression for <span style="white-space:nowrap">1D–3D</span> Float32 Grids</h1>
+      <p class="lead">Designing a single-file, zero-dependency codec for regular scientific, engineering, and geospatial arrays that hits 55× lossy / 14× bit-exact ratios, decodes at 17–19 GB/s on CPU, and answers random slice queries in a single HTTP 206 byte-range request using 6.5 KB of WebAssembly.</p>
+      <div class="meta">
+        <span>GridFurl v0.1.0 (GFZ v1 draft)</span>
+        <span><a href="https://github.com/lisiqi1983/GridFurl">GitHub Repository</a></span>
+        <span><a href="https://github.com/lisiqi1983/GridFurl/blob/main/docs/format.md">Byte Format Spec</a></span>
+        <span><a href="https://github.com/lisiqi1983/GridFurl/blob/main/docs/benchmarks.md">Full Benchmarks</a></span>
+        <span>Apache-2.0</span>
+      </div>
+    </header>
+
+    <p>Most numerical fields in computing live on regular 1D, 2D, or 3D <code>Float32</code> grids: CFD and FEA simulation outputs, electromagnetic sweeps, DEM elevation and bathymetry rasters, volumetric scans, sensor matrices, and atmospheric reanalysis archives. Moving those arrays over static object storage or inspecting individual slices inside a browser usually forces an awkward compromise between compression ratio, decode speed, and random access.</p>
+
+    <p>I built <strong>GridFurl</strong> (<code>.gfz</code>) to see how tightly those three properties can be packed into one self-contained format. It stores a single regular 1D, 2D, or 3D IEEE 754 <code>binary32</code> array, intentionally keeping coordinates, units, and timestamps out of the codec container so it stays domain-agnostic. A single reader handles both pointwise absolute error bounds and bit-exact lossless reconstruction, with no external codec library, no runtime dependencies, and no secondary gzip/zstd wrapper.</p>
+
+    <div class="summary-grid" aria-label="Headline benchmark numbers">
+      <div class="stat">
+        <div class="val">8.37 GB &rarr; 152.53 MB</div>
+        <div class="lbl">54.89&times; at 0.25 max error (or 590.86 MB / 14.17&times; bit-exact) across four 721&times;1440&times;504 fields</div>
+      </div>
+      <div class="stat">
+        <div class="val">4.11 / 17.21 GB/s</div>
+        <div class="lbl">1T / 6T CPU decode on <code>balanced</code> (19.74 GB/s on <code>compact</code>); 12.4&times;–22.1&times; faster than SPERR 0.8.5</div>
+      </div>
+      <div class="stat">
+        <div class="val">6,502 B gzipped</div>
+        <div class="lbl">Wasm decoder + ES module. 87.5 KB index prefix &rarr; 1 HTTP Range request (10.63 KB median, 0.83 ms)</div>
+      </div>
+    </div>
+
+    <h2>1. The Engineering Triangle</h2>
+
+    <p>When you want to store gigabytes of floating-point grids on plain static hosting and pull arbitrary slices or time series on demand, three familiar approaches each break a different edge of the triangle:</p>
+
+    <ul>
+      <li><strong>Whole-file general compressors (gzip, zstd, lz4):</strong> Great for sequential downloads, useless for random access. Reading one 504-sample column forces the client to stream and decompress gigabytes.</li>
+      <li><strong>Chunked object stores (e.g., Zarr / tile pyramids):</strong> Fast random reads, but an archive quickly fractures into tens of thousands of tiny files. You trade byte-range indexing for inode overhead, manifest bloat, and repeated per-chunk container framing.</li>
+      <li><strong>Floating-point wavelet codecs (e.g., SPERR, ZFP-style pipelines):</strong> Strong rate-distortion and low RMSE, but floating-point transforms, serial bit-plane decoders, and larger browser runtimes make multi-GB/s CPU throughput and sub-10 KB WebAssembly builds much harder.</li>
+    </ul>
+
+    <p>A secondary framing layer like <code>gzip</code> over the whole file would also break HTTP byte-range addressing. Fortunately, if the internal entropy coder is doing its job, wrapping the file in gzip should barely move the needle. Measured with zlib 1.3.1 (<code>gzip -9</code>) on the full 523M-sample temperature archive, compressing the entire <code>33,887,815</code>-byte <code>balanced</code> <code>.gfz</code> drops it to <code>33,822,552</code> bytes—just <strong>0.193%</strong> saved. On all four bit-exact files, gzip actually <em>expands</em> the output slightly (temperature grows from <code>154,621,194</code> to <code>154,655,732</code> bytes).</p>
+
+    <h2>2. Random Access Without File Fragmentation</h2>
+
+    <p>GridFurl packs the entire array into one contiguous <code>.gfz</code> file split into independent 3D tiles (default <code>17&times;33&times;112</code>, max 65,536 elements per tile). Boundary tiles keep their actual extents with zero padding, and every tile carries its own <code>CRC32C</code> checksum so a reader can validate a single fetched range without touching the rest of the file.</p>
+
+    <p>Instead of storing a 64-bit offset for every tile, the directory uses a two-level paged layout with <code>PAGE = 256</code> tiles per page: one <code>u64</code> page base offset per 256 tiles, followed by an 8-byte record per tile containing its <code>u32</code> cumulative end offset within the page and its <code>u32</code> CRC32C. Sparse probability models (up to <code>M &le; 16</code>) sit right after the directory, forming one compact prefix <code>[0, I)</code>.</p>
+
+    <figure>
+      <svg viewBox="0 0 720 248" role="img" aria-labelledby="svg1-title svg1-desc" xmlns="http://www.w3.org/2000/svg">
+        <title id="svg1-title">GridFurl .gfz binary layout and single HTTP 206 Range read</title>
+        <desc>Contiguous file layout showing the 64-byte fixed header, page bases, per-tile cumulative ends and CRCs, sparse probability models, and independent tile payloads fetched with one HTTP 206 request.</desc>
+        <defs>
+          <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#006d63"/>
+          </marker>
+          <marker id="arr-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#465a63"/>
+          </marker>
+        </defs>
+
+        <text x="16" y="22" font-family="-apple-system,Segoe UI,sans-serif" font-size="11.5" font-weight="600" fill="#006d63">Prefix [0, I) &mdash; fetched once (87,561 B on 523M-sample field)</text>
+        <line x1="16" y1="28" x2="366" y2="28" stroke="#006d63" stroke-width="1.5"/>
+        <line x1="16" y1="28" x2="16" y2="35" stroke="#006d63" stroke-width="1.5"/>
+        <line x1="366" y1="28" x2="366" y2="35" stroke="#006d63" stroke-width="1.5"/>
+
+        <text x="374" y="22" font-family="-apple-system,Segoe UI,sans-serif" font-size="11.5" font-weight="600" fill="#465a63">Payload Region [I, F) &mdash; independent tiles</text>
+        <line x1="374" y1="28" x2="704" y2="28" stroke="#7c9098" stroke-width="1.5"/>
+        <line x1="374" y1="28" x2="374" y2="35" stroke="#7c9098" stroke-width="1.5"/>
+        <line x1="704" y1="28" x2="704" y2="35" stroke="#7c9098" stroke-width="1.5"/>
+
+        <!-- Prefix blocks -->
+        <rect x="16" y="42" width="76" height="62" rx="4" fill="#e8eff1" stroke="#6c8089" stroke-width="1.2"/>
+        <text x="54" y="65" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="11" font-weight="700" fill="#182226">Header</text>
+        <text x="54" y="81" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.5" fill="#42545c">64 bytes</text>
+        <text x="54" y="95" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9" fill="#526269">2&times; CRC32C</text>
+
+        <rect x="96" y="42" width="82" height="62" rx="4" fill="#e8eff1" stroke="#6c8089" stroke-width="1.2"/>
+        <text x="137" y="65" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="11" font-weight="700" fill="#182226">Page Bases</text>
+        <text x="137" y="81" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.5" fill="#42545c">P = &lceil;N/256&rceil;</text>
+        <text x="137" y="95" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9" fill="#526269">u64 offset</text>
+
+        <rect x="182" y="42" width="102" height="62" rx="4" fill="#e3f2f0" stroke="#006d63" stroke-width="1.2"/>
+        <text x="233" y="65" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="11" font-weight="700" fill="#0d4a44">Tile Directory</text>
+        <text x="233" y="81" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.5" fill="#0f5c54">N &times; 8 bytes</text>
+        <text x="233" y="95" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9" fill="#2c635d">end:u32 crc:u32</text>
+
+        <rect x="288" y="42" width="78" height="62" rx="4" fill="#e8eff1" stroke="#6c8089" stroke-width="1.2"/>
+        <text x="327" y="65" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="11" font-weight="700" fill="#182226">Models</text>
+        <text x="327" y="81" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.5" fill="#42545c">M &le; 16</text>
+        <text x="327" y="95" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9" fill="#526269">4 ctx / sparse</text>
+
+        <!-- Payload tiles -->
+        <rect x="374" y="42" width="60" height="62" rx="4" fill="#f7f9fa" stroke="#9aaab0" stroke-width="1.2"/>
+        <text x="404" y="70" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#465a63">Tile 0</text>
+        <text x="404" y="85" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="9" fill="#687a82">17&times;33&times;112</text>
+
+        <rect x="438" y="42" width="48" height="62" rx="4" fill="#f7f9fa" stroke="#9aaab0" stroke-width="1.2" stroke-dasharray="3 2"/>
+        <text x="462" y="77" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#687a82">&hellip;</text>
+
+        <rect x="490" y="42" width="90" height="62" rx="4" fill="#006d63" stroke="#004d46" stroke-width="1.5"/>
+        <text x="535" y="65" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="11.5" font-weight="700" fill="#ffffff">Tile k</text>
+        <text x="535" y="81" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.2" fill="#d9f2ef">1 entropy stream</text>
+        <text x="535" y="95" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="9" fill="#d9f2ef">+ optional patch</text>
+
+        <rect x="584" y="42" width="48" height="62" rx="4" fill="#f7f9fa" stroke="#9aaab0" stroke-width="1.2" stroke-dasharray="3 2"/>
+        <text x="608" y="77" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#687a82">&hellip;</text>
+
+        <rect x="636" y="42" width="68" height="62" rx="4" fill="#f7f9fa" stroke="#9aaab0" stroke-width="1.2"/>
+        <text x="670" y="70" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#465a63">Tile N&minus;1</text>
+        <text x="670" y="85" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="9" fill="#687a82">unpadded</text>
+
+        <!-- Client box -->
+        <rect x="16" y="138" width="186" height="58" rx="5" fill="#f2f6f6" stroke="#b9c7cc" stroke-width="1.2"/>
+        <text x="109" y="162" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="11.5" font-weight="700" fill="#182226">Browser / Native Reader</text>
+        <text x="109" y="180" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="10" fill="#526269">getSeries(y, x) &rarr; 504 floats</text>
+
+        <!-- Arrows -->
+        <path d="M 109 138 L 109 112" fill="none" stroke="#465a63" stroke-width="1.5" marker-end="url(#arr-slate)"/>
+        <text x="116" y="128" font-family="ui-monospace,Consolas,monospace" font-size="9.2" fill="#465a63">1. open(): read [0, 64) then [64, I)</text>
+
+        <path d="M 202 167 C 370 167, 535 167, 535 111" fill="none" stroke="#006d63" stroke-width="2" marker-end="url(#arr-teal)"/>
+        <rect x="268" y="147" width="218" height="32" rx="4" fill="#e3f2f0" stroke="#006d63" stroke-width="1"/>
+        <text x="377" y="161" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.5" font-weight="700" fill="#0d4a44">2. HTTP 206 Range: offset(k)..end&minus;1</text>
+        <text x="377" y="174" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="9.2" fill="#215c55">median 10.63 KB &bull; 0.83 ms Wasm decode</text>
+
+        <!-- Formula footer bar -->
+        <rect x="16" y="210" width="688" height="28" rx="4" fill="#f8f9fa" stroke="#d4dde0" stroke-width="1"/>
+        <text x="360" y="228" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.2" fill="#213137">offset(i) = page_base[i / 256] + (i % 256 ? end[i &minus; 1] : 0)   &bull;   CRC32C checked per tile payload</text>
+      </svg>
+      <figcaption>Figure 1: GridFurl v1 (<code>.gfz</code>) container layout. On the 523M-sample (2.09 GB raw) temperature field, the entire index plus probability models occupy 87,561 bytes (0.26% of the 33.89 MB compressed file). After fetching that prefix once, any 504-step series arrives in one contiguous byte-range request (<code>5</code> tiles along <code>T</code> sit adjacently in the same payload span because <code>T</code> varies fastest in tile ID order).</figcaption>
+    </figure>
+
+    <p>Two subtle layout choices keep the query path fast in practice. First, tile IDs are ordered <code>(a * nx + b) * nt + c</code> with the last axis <code>T</code> varying fastest. When a caller invokes <code>getSeries(y, x)</code>, the tiles covering the entire time axis are contiguous in the file, so they coalesce into a <strong>single HTTP 206 request</strong> even when <code>T</code> spans multiple tiles. Second, the native parallel decoder groups adjacent time slices of the same spatial block onto one worker thread (<code>group = h.ny * h.nx &gt;= threads * 4 ? h.nt : 1</code> in <code>src/kernel.cpp</code>), eliminating cross-core cache-line contention on writes.</p>
+
+    <h2>3. High Compression Without Floating-Point Wavelet Drift</h2>
+
+    <p>Every non-raw tile maps values onto a 16-bit signed integer grid (<code>wrap16</code>, two's-complement modulo 2<sup>16</sup>), then runs a <strong>hierarchical dyadic refinement</strong> along the Y, X, and T axes. The physical endpoints <code>0</code> and <code>e = m &minus; 1</code> are always present as initial corners (<code>axis = 3</code>, zero predictor). Each subsequent band halves one axis's stride <code>w</code> and predicts the newly inserted odd-multiple positions strictly from already-known samples.</p>
+
+    <figure>
+      <svg viewBox="0 0 720 284" role="img" aria-labelledby="svg2-title svg2-desc" xmlns="http://www.w3.org/2000/svg">
+        <title id="svg2-title">Hierarchical dyadic integer refinement stencils</title>
+        <desc>Four refinement passes along an axis of length 13 (physical end e = 12) matching Axis(13) in src/grid.hpp: endpoints {0, 12}, asymmetric linear insertion at 8, 2-tap midpoint at 4, and pass 3 inserting 2, 6 (exact 4-tap cubic using A=0, L=4, R=8, B=12), and 10.</desc>
+        <defs>
+          <marker id="arr-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#006d63"/>
+          </marker>
+          <marker id="arr-amb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f4f00"/>
+          </marker>
+        </defs>
+
+        <!-- Coordinate mapping: i in 0..12 -> x = 156 + i * 44 (0 -> 156, 12 -> 684) -->
+        <!-- Row labels -->
+        <text x="16" y="39" font-family="-apple-system,Segoe UI,sans-serif" font-size="11" font-weight="700" fill="#182226">Pass 0</text>
+        <text x="16" y="53" font-family="-apple-system,Segoe UI,sans-serif" font-size="9.2" fill="#526269">Endpoints (axis=3)</text>
+
+        <text x="16" y="92" font-family="-apple-system,Segoe UI,sans-serif" font-size="11" font-weight="700" fill="#182226">Pass 1 (w=8)</text>
+        <text x="16" y="106" font-family="-apple-system,Segoe UI,sans-serif" font-size="9.2" fill="#8f4f00">Asymmetric linear</text>
+
+        <text x="16" y="145" font-family="-apple-system,Segoe UI,sans-serif" font-size="11" font-weight="700" fill="#182226">Pass 2 (w=4)</text>
+        <text x="16" y="159" font-family="-apple-system,Segoe UI,sans-serif" font-size="9.2" fill="#006d63">2-tap midpoint</text>
+
+        <text x="16" y="198" font-family="-apple-system,Segoe UI,sans-serif" font-size="11" font-weight="700" fill="#182226">Pass 3 (w=2)</text>
+        <text x="16" y="212" font-family="-apple-system,Segoe UI,sans-serif" font-size="9.2" fill="#006d63">2-tap + 4-tap cubic</text>
+
+        <!-- Pass 0: known {0, 12} -->
+        <line x1="156" y1="42" x2="684" y2="42" stroke="#c8d4d8" stroke-width="2"/>
+        <circle cx="156" cy="42" r="6.5" fill="#3b4f57"/>
+        <circle cx="684" cy="42" r="6.5" fill="#3b4f57"/>
+        <text x="156" y="61" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.2" fill="#526269">0</text>
+        <text x="684" y="61" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.2" fill="#526269">e = 12</text>
+        <text x="420" y="30" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="9.3" fill="#526269">predictor = 0 &bull; initial stride s = 16 (m = 13, unpadded actual end e = 12)</text>
+
+        <!-- Pass 1: known {0, 12}, insert {8} (x=508) -->
+        <line x1="156" y1="95" x2="684" y2="95" stroke="#c8d4d8" stroke-width="2"/>
+        <path d="M 162 89 Q 332 68 501 89" fill="none" stroke="#8f4f00" stroke-width="1.25" stroke-dasharray="3 2" marker-end="url(#arr-amb)"/>
+        <path d="M 678 89 Q 596 68 515 89" fill="none" stroke="#8f4f00" stroke-width="1.25" stroke-dasharray="3 2" marker-end="url(#arr-amb)"/>
+        <circle cx="156" cy="95" r="5.5" fill="#3b4f57"/>
+        <circle cx="508" cy="95" r="6.8" fill="#8f4f00"/>
+        <circle cx="684" cy="95" r="5.5" fill="#3b4f57"/>
+        <text x="508" y="114" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9" fill="#6b3b00">8: i+w&gt;e &rarr; L + (R&minus;L)&middot;8 / 12</text>
+
+        <!-- Pass 2: known {0, 8, 12}, insert {4} (x=332) -->
+        <line x1="156" y1="148" x2="684" y2="148" stroke="#c8d4d8" stroke-width="2"/>
+        <path d="M 162 142 Q 244 123 325 142" fill="none" stroke="#006d63" stroke-width="1.25" stroke-dasharray="3 2" marker-end="url(#arr-dark)"/>
+        <path d="M 502 142 Q 420 123 339 142" fill="none" stroke="#006d63" stroke-width="1.25" stroke-dasharray="3 2" marker-end="url(#arr-dark)"/>
+        <circle cx="156" cy="148" r="5.5" fill="#3b4f57"/>
+        <circle cx="332" cy="148" r="6.8" fill="#006d63"/>
+        <circle cx="508" cy="148" r="5.5" fill="#3b4f57"/>
+        <circle cx="684" cy="148" r="5.5" fill="#3b4f57"/>
+        <text x="332" y="167" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9" fill="#0d4a44">4: roundEven((L + R) / 2)</text>
+
+        <!-- Pass 3: known {0, 4, 8, 12}, insert {2, 6, 10} -->
+        <line x1="156" y1="201" x2="684" y2="201" stroke="#c8d4d8" stroke-width="2"/>
+        <!-- 4-tap highlight bracket for i=6 using A=0, L=4, R=8, B=12 -->
+        <path d="M 156 193 C 226 168, 360 168, 415 193" fill="none" stroke="#006d63" stroke-width="1.15" stroke-dasharray="3 2" opacity="0.75"/>
+        <path d="M 684 193 C 610 168, 476 168, 425 193" fill="none" stroke="#006d63" stroke-width="1.15" stroke-dasharray="3 2" opacity="0.75"/>
+        <circle cx="156" cy="201" r="5.5" fill="#3b4f57"/>
+        <circle cx="244" cy="201" r="6.5" fill="#006d63"/>
+        <circle cx="332" cy="201" r="5.5" fill="#3b4f57"/>
+        <circle cx="420" cy="201" r="7.5" fill="#004d46" stroke="#85d1c8" stroke-width="1.8"/>
+        <circle cx="508" cy="201" r="5.5" fill="#3b4f57"/>
+        <circle cx="596" cy="201" r="6.5" fill="#006d63"/>
+        <circle cx="684" cy="201" r="5.5" fill="#3b4f57"/>
+
+        <!-- Index & stencil labels on Pass 3 -->
+        <text x="156" y="220" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">0 (A)</text>
+        <text x="244" y="220" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="8.8" font-weight="700" fill="#0d4a44">2 (2-tap)</text>
+        <text x="332" y="220" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">4 (L)</text>
+        <text x="420" y="220" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9" font-weight="700" fill="#004d46">6 (4-tap*)</text>
+        <text x="508" y="220" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">8 (R)</text>
+        <text x="596" y="220" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="8.8" font-weight="700" fill="#0d4a44">10 (2-tap)</text>
+        <text x="684" y="220" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">12 (B)</text>
+
+        <!-- Formula & Legend bar -->
+        <rect x="16" y="236" width="688" height="38" rx="4" fill="#f8f9fa" stroke="#d4dde0" stroke-width="1"/>
+        <circle cx="32" cy="255" r="4.3" fill="#3b4f57"/>
+        <text x="41" y="259" font-family="-apple-system,Segoe UI,sans-serif" font-size="9.2" fill="#465a63">Known</text>
+        <circle cx="84" cy="255" r="4.3" fill="#006d63"/>
+        <text x="93" y="259" font-family="-apple-system,Segoe UI,sans-serif" font-size="9.2" fill="#465a63">2-tap</text>
+        <circle cx="134" cy="255" r="4.8" fill="#004d46" stroke="#85d1c8" stroke-width="1.3"/>
+        <text x="144" y="259" font-family="-apple-system,Segoe UI,sans-serif" font-size="9.2" fill="#004d46">4-tap* cubic</text>
+        <circle cx="212" cy="255" r="4.3" fill="#8f4f00"/>
+        <text x="221" y="259" font-family="-apple-system,Segoe UI,sans-serif" font-size="9.2" fill="#6b3b00">Boundary linear</text>
+        <text x="690" y="259" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="9.3" fill="#182226">*roundEven((9(L+R)&minus;A&minus;B)/16) &bull; grid[i] = wrap16(pred + gain&middot;q[i])</text>
+      </svg>
+      <figcaption>Figure 2: Exact dyadic integer refinement for <code>m = 13</code> (<code>e = 12</code>), matching <code>Axis(13)</code> in <code>src/grid.hpp</code>. Pass 1 inserts <code>8</code> using asymmetric linear interpolation (<code>i + w &gt; e</code>); Pass 2 inserts <code>4</code> with the 2-tap midpoint rule; Pass 3 hits all interior rules, including 4-tap cubic interpolation at <code>i = 6</code> using <code>A = 0</code>, <code>L = 4</code>, <code>R = 8</code>, and <code>B = 12</code>. A final pass (<code>w = 1</code>, omitted) fills the remaining odd indices <code>1, 3, 5, 7, 9, 11</code>.</figcaption>
+    </figure>
+
+    <p>In <code>src/grid.hpp</code>, the three stencils compile down to branchless integer math with exact round-to-nearest-even semantics (including negative values):</p>
+
+    <div class="code-cap"><code>src/grid.hpp</code> &mdash; exact integer prediction stencils</div>
+    <pre><code>template &lt;unsigned K&gt; int eval(const i16 *p, unsigned width) const {
+    int a = near;
+    if constexpr (K == 2)
+        return p[-a] + (p[far] - p[-a]) * int(width) / span;
+    int sum = p[-a] + p[a];
+    if constexpr (K == 1) {
+        int v = 9 * sum - p[-3 * a] - p[3 * a];
+        return (v + 7 + ((v &gt;&gt; 4) &amp; 1)) &gt;&gt; 4;   // roundEven(v / 16)
+    }
+    (void)width;
+    return (sum + ((sum &gt;&gt; 1) &amp; 1)) &gt;&gt; 1;       // roundEven(sum / 2)
+}</code></pre>
+
+    <p>After decoding each band's sparse integer coefficients, GridFurl applies one optional 1D lag integration filter along the flattened band (identity, lag <code>1</code>, lag <code>T</code>, or lag <code>X&middot;T</code>) without resetting at row boundaries. Crucially, the final float conversion explicitly forbids fused multiply-add (FMA) contraction so that <code>bias + float(buf[h]) * unit</code> (tags 2/6) and <code>(bias + float(buf[h])) / unit</code> (tags 10/14) round identically across hardware architectures and Wasm.</p>
+
+    <h3>Encoder-side trellis quantization makes the decoder faster</h3>
+
+    <p>In error-bounded mode, whenever the lattice spacing <code>gain &middot; unit</code> is smaller than <code>2 &middot; eps</code>, neighboring integer levels both satisfy the pointwise bound. The encoder can hold a previous value steady instead of flipping back and forth across a rounding boundary, creating longer zero runs for the lag-1 filter and the entropy coder—<strong>without adding a single flag, bit, or branch to the decoder</strong>.</p>
+
+    <p>All three encoding profiles target the exact same decoder:</p>
+    <ul>
+      <li><code>fast</code> uses <code>greedy</code> quantization (stay on the current level until the residual exceeds <code>tol</code>), one refinement schedule, and 2 learned probability models.</li>
+      <li><code>balanced</code> (default) uses <code>anticipate</code>, a 1-step lookahead that checks whether staying on the current level forces an error one sample later, with 5 probability models.</li>
+      <li><code>compact</code> runs a 2-state Viterbi <code>trellis</code> shortest-path solver over the nearest two admissible levels, evaluates 6 refinement schedules, and trains 12 probability models.</li>
+    </ul>
+
+    <p>Because sparser lag-1 differences mean fewer entropy events to decode, spending more time in <code>compact</code> doesn't just shrink the temperature archive from <code>35.04 MB</code> to <code>32.87 MB</code>—it actually <em>speeds up</em> 6-thread decoding from <code>18.52 GB/s</code> to <strong><code>19.74 GB/s</code></strong>.</p>
+
+    <h3>Bit-exact fixed-point lattice recovery (Tags 10 &amp; 14)</h3>
+
+    <p>Many real-world <code>Float32</code> arrays aren't arbitrary mantissas—they originate from fixed-precision ADCs, scaled integer storage (like <code>int16 / 20</code> or <code>int32 / 100</code>), or tabular exports. Compressing those values as split 16-bit word planes (<code>Tag 3</code>) destroys correlation in the low mantissa bits because division by 10 or 20 produces repeating binary fractions.</p>
+
+    <p>In exact mode (<code>--error 0</code>), <code>Encoder::lift()</code> in <code>src/encode.hpp</code> tests 40 common engineering denominators (<code>1, 2, 3, 4, 5, 8, 10, 12, 16, 20, &hellip;, 100000, 1000000</code>) per tile. It only accepts a lattice after checking <code>float(q) / float(divisor) == v</code> bit-for-bit on every finite sample—because binary32 division can round differently from multiplication by a rounded reciprocal. Notice the result on a 640-tile temperature diagnostic (<code>40,212,480</code> values) from <code>docs/benchmarks.md</code>:</p>
+
+    <ul>
+      <li>Early exact encoder using split 16-bit word planes: <code>76,602,659</code> bytes (external gzip brought it to <code>51,088,424</code> bytes).</li>
+      <li>With reversible fixed-point lattice recovery: <strong><code>11,975,208</code> bytes</strong> (external gzip removed just <code>778</code> bytes), reconstructing every bit identically.</li>
+    </ul>
+
+    <p>Across the full 4-field dataset, bit-exact <code>.gfz</code> uses <code>590.86 MB</code>—<strong>37.59% smaller</strong> than the already-compressed <code>946.74 MB</code> source <code>.om</code> files. And when a tile contains isolated nonfinite values (<code>NaN</code> payloads, <code>&plusmn;Inf</code>), signed zeros (<code>-0.0</code>), masked domains, or unquantizable outliers, <strong>literal patches</strong> (<code>Tag 6</code> and <code>Tag 14</code>) overlay exact 32-bit words as delta-coded runs after normal reconstruction.</p>
+
+    <h2>4. Reaching 17–19 GB/s Decode in 6.5 KB of Wasm</h2>
+
+    <p>Each tile packs all of its refinement bands into a <strong>single</strong> entropy stream using two interleaved tabled-ANS (tANS) states sharing one bit cursor. Each model has 4 contexts over a 378-symbol alphabet (<code>18</code> zero-run classes &times; <code>21</code> relative-magnitude classes). Short zero-runs and small magnitudes map directly; larger ones carry their low bits inline, and signs are XOR-coded relative to the previous nonzero event.</p>
+
+    <p>At table-build time (<code>L = 2,048</code> entries per context, spread across slots with odd multiplier <code>1283</code>), every entry packs its entire decode metadata into one 32-bit word <code>Entry.control</code> so the hot loop needs zero extra tables or branches:</p>
+
+    <figure>
+      <svg viewBox="0 0 720 264" role="img" aria-labelledby="svg3-title svg3-desc" xmlns="http://www.w3.org/2000/svg">
+        <title id="svg3-title">32-bit Entry.control layout and dual-lane interleaved tANS pipeline</title>
+        <desc>Bitfield packing of Entry.control and the two-lane interleaved tANS loop that launches Lane 1 lookup and unaligned 64-bit load before Lane 0 finishes bit extraction.</desc>
+        <defs>
+          <marker id="arr-t2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#006d63"/>
+          </marker>
+          <marker id="arr-a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f4f00"/>
+          </marker>
+        </defs>
+
+        <!-- Bitfield header -->
+        <text x="16" y="22" font-family="-apple-system,Segoe UI,sans-serif" font-size="11.5" font-weight="700" fill="#182226">Packed 32-bit Entry.control</text>
+        <text x="704" y="22" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="9.5" fill="#526269">+ u16 gap base, u16 value base (8 bytes/entry)</text>
+
+        <!-- Bit numbers above boxes (total width 688, from x=16 to 704, 21.5px per bit) -->
+        <text x="16" y="39" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">31</text>
+        <text x="163" y="39" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">25</text>
+        <text x="170" y="39" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">24</text>
+        <text x="250" y="39" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">21</text>
+        <text x="256" y="39" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">20</text>
+        <text x="336" y="39" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">17</text>
+        <text x="342" y="39" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">16</text>
+        <text x="422" y="39" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">13</text>
+        <text x="428" y="39" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">12</text>
+        <text x="466" y="39" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">11</text>
+        <text x="472" y="39" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">10</text>
+        <text x="704" y="39" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="8.8" fill="#526269">0</text>
+
+        <!-- Boxes -->
+        <rect x="16" y="44" width="150" height="40" rx="3" fill="#006d63" stroke="#004d46" stroke-width="1"/>
+        <text x="91" y="62" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.2" font-weight="700" fill="#fff">total_bits (7b)</text>
+        <text x="91" y="76" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="9" fill="#d9f2ef">k + gb + vb</text>
+
+        <rect x="166" y="44" width="86" height="40" rx="3" fill="#eef4f5" stroke="#6c8089" stroke-width="1"/>
+        <text x="209" y="62" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10" font-weight="700" fill="#182226">vb (4b)</text>
+        <text x="209" y="76" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="8.8" fill="#526269">val extra</text>
+
+        <rect x="252" y="44" width="86" height="40" rx="3" fill="#eef4f5" stroke="#6c8089" stroke-width="1"/>
+        <text x="295" y="62" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10" font-weight="700" fill="#182226">gb (4b)</text>
+        <text x="295" y="76" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="8.8" fill="#526269">gap extra</text>
+
+        <rect x="338" y="44" width="86" height="40" rx="3" fill="#eef4f5" stroke="#6c8089" stroke-width="1"/>
+        <text x="381" y="62" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10" font-weight="700" fill="#182226">k (4b)</text>
+        <text x="381" y="76" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="8.8" fill="#526269">ANS bits</text>
+
+        <rect x="424" y="44" width="44" height="40" rx="3" fill="#fcf3e3" stroke="#8f4f00" stroke-width="1.2"/>
+        <text x="446" y="62" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.5" font-weight="700" fill="#6b3b00">ctx</text>
+        <text x="446" y="76" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="8.5" fill="#6b3b00">2b</text>
+
+        <rect x="468" y="44" width="236" height="40" rx="3" fill="#e8eff1" stroke="#6c8089" stroke-width="1"/>
+        <text x="586" y="62" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.2" font-weight="700" fill="#182226">base (11b)</text>
+        <text x="586" y="76" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="9" fill="#526269">next state offset in [0..2047]</text>
+
+        <!-- Divider -->
+        <text x="16" y="114" font-family="-apple-system,Segoe UI,sans-serif" font-size="11.5" font-weight="700" fill="#182226">Dual-Lane Interleaved Decode Iteration (2 symbols / loop)</text>
+
+        <!-- Lane 0 -->
+        <rect x="16" y="128" width="90" height="42" rx="4" fill="#f2f6f6" stroke="#6c8089" stroke-width="1.1"/>
+        <text x="61" y="146" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="10" font-weight="700" fill="#182226">Lane 0</text>
+        <text x="61" y="160" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.2" fill="#42545c">lut[s0 | ctx]</text>
+
+        <rect x="128" y="128" width="166" height="42" rx="4" fill="#e3f2f0" stroke="#006d63" stroke-width="1.2"/>
+        <text x="211" y="146" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.6" font-weight="700" fill="#0d4a44">b1 = b + total_bits</text>
+        <text x="211" y="160" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9" fill="#215c55">next_ctx = ctl &amp; mask</text>
+
+        <rect x="316" y="128" width="186" height="42" rx="4" fill="#eef4f5" stroke="#6c8089" stroke-width="1.1"/>
+        <text x="409" y="146" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.5" font-weight="700" fill="#182226">peek&lt;true&gt;(b) + extract</text>
+        <text x="409" y="160" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9" fill="#526269">s0, g0, z0 &larr; xor prev</text>
+
+        <rect x="524" y="128" width="180" height="42" rx="4" fill="#f2f6f6" stroke="#6c8089" stroke-width="1.1"/>
+        <text x="614" y="146" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.5" font-weight="700" fill="#182226">q[j] = value(z0)</text>
+        <text x="614" y="160" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="9" fill="#526269">passes sign bit (z0 &amp; 1)</text>
+
+        <!-- Lane 1 -->
+        <rect x="16" y="196" width="90" height="42" rx="4" fill="#f2f6f6" stroke="#6c8089" stroke-width="1.1"/>
+        <text x="61" y="214" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="10" font-weight="700" fill="#182226">Lane 1</text>
+        <text x="61" y="228" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.2" fill="#42545c">state s1 ready</text>
+
+        <rect x="128" y="196" width="166" height="42" rx="4" fill="#fcf3e3" stroke="#8f4f00" stroke-width="1.2"/>
+        <text x="211" y="214" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.6" font-weight="700" fill="#6b3b00">lut[s1 | next_ctx]</text>
+        <text x="211" y="228" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="9" fill="#6b3b00">runs before Lane 0 extract</text>
+
+        <rect x="316" y="196" width="186" height="42" rx="4" fill="#eef4f5" stroke="#6c8089" stroke-width="1.1"/>
+        <text x="409" y="214" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.5" font-weight="700" fill="#182226">peek&lt;true&gt;(b1) + extract</text>
+        <text x="409" y="228" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9" fill="#526269">s1, g1, z1 &larr; xor (z0 &amp; 1)</text>
+
+        <rect x="524" y="196" width="180" height="42" rx="4" fill="#e3f2f0" stroke="#006d63" stroke-width="1.2"/>
+        <text x="614" y="214" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9.5" font-weight="700" fill="#0d4a44">q[i&minus;1] = value(z1)</text>
+        <text x="614" y="228" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="9" fill="#215c55">b = b1 + total_bits(second)</text>
+
+        <!-- Connectors -->
+        <line x1="106" y1="149" x2="126" y2="149" stroke="#006d63" stroke-width="1.5" marker-end="url(#arr-t2)"/>
+        <line x1="294" y1="149" x2="314" y2="149" stroke="#006d63" stroke-width="1.5" marker-end="url(#arr-t2)"/>
+        <line x1="502" y1="149" x2="522" y2="149" stroke="#006d63" stroke-width="1.5" marker-end="url(#arr-t2)"/>
+        <line x1="106" y1="217" x2="126" y2="217" stroke="#8f4f00" stroke-width="1.5" marker-end="url(#arr-a2)"/>
+        <line x1="294" y1="217" x2="314" y2="217" stroke="#8f4f00" stroke-width="1.5" marker-end="url(#arr-a2)"/>
+        <line x1="502" y1="217" x2="522" y2="217" stroke="#8f4f00" stroke-width="1.5" marker-end="url(#arr-a2)"/>
+        <!-- Cross-lane early launch arrows -->
+        <path d="M 211 170 L 211 194" fill="none" stroke="#8f4f00" stroke-width="1.5" marker-end="url(#arr-a2)"/>
+        <path d="M 458 170 C 458 186, 409 178, 409 194" fill="none" stroke="#006d63" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arr-t2)"/>
+
+        <text x="360" y="255" text-anchor="middle" font-family="-apple-system,Segoe UI,sans-serif" font-size="9.2" fill="#526269">Unaligned 64-bit load guard: count &ge; 2 &amp;&amp; b + (11 + 30 + 64) &le; limit &mdash; eliminates per-symbol bounds checks</text>
+      </svg>
+      <figcaption>Figure 3: Packing <code>base</code>, <code>next_ctx</code>, <code>k</code>, <code>gb</code>, <code>vb</code>, and <code>total_bits</code> into a single 32-bit control word lets Lane 1 issue its LUT load and bit-cursor advance immediately from Lane 0's metadata, before Lane 0's bitstream extraction finishes.</figcaption>
+    </figure>
+
+    <div class="code-cap"><code>src/ans.hpp</code> &mdash; unrolled dual-lane native hot loop</div>
+    <pre><code>while (count &gt;= 2 &amp;&amp; b + (B + 30 + 64) &lt;= limit) {
+    Entry first  = m.lut[s0 | ctx];
+    Entry second = m.lut[s1 | (first.control &amp; mask)];
+    unsigned b1 = b + (first.control &gt;&gt; 25), g0, g1;
+    unsigned z0 = extract(first,  peek&lt;true&gt;(b),  s0, g0) ^ prev;
+    unsigned z1 = extract(second, peek&lt;true&gt;(b1), s1, g1) ^ (z0 &amp; 1);
+    unsigned j = i + g0;
+    i = j + g1 + 2;
+    if (i &gt; n) return false;
+    q[j] = value(z0);
+    q[i - 1] = value(z1);
+    prev = z1 &amp; 1;
+    ctx  = second.control &amp; mask;
+    b    = b1 + (second.control &gt;&gt; 25);
+    count -= 2;
+}</code></pre>
+
+    <p>Three more small details push throughput higher while keeping the WebAssembly binary tiny:</p>
+    <ul>
+      <li><strong>Branchless SSE2 prefix sum for lag-1:</strong> In <code>src/file.hpp</code>, <code>integrate()</code> computes the lag-1 cumulative sum eight 16-bit elements at a time using a 3-shift Kogge-Stone scan on x86-64 SSE2.</li>
+      <li><strong>Runtime SSE4.2 CRC32C:</strong> Native builds dispatch to hardware <code>_mm_crc32_u64</code> when available, keeping per-tile integrity checks virtually free.</li>
+      <li><strong>Tiny freestanding Wasm build (<code>src/wasm.cpp</code>):</strong> The browser decoder is 40 lines exporting 5 functions (<code>input</code>, <code>header</code>, <code>open</code>, <code>offset</code>, <code>tile</code>) and shares the exact same C++ headers. It builds its 4 KB CRC table lazily inside zeroed BSS so the download pays zero bytes for lookup tables. Compiled with Clang 18.1.3 (<code>-Os</code>), <code>wasm-ld</code>, and Binaryen <code>-O3</code>, the entire Web package is <strong>8,511 bytes Wasm (4,491 B gzipped)</strong> plus <strong>4,186 bytes JS (2,011 B gzipped)</strong>—<strong>6,502 bytes total over the wire</strong>.</li>
+    </ul>
+
+    <h2>5. Benchmarks, SPERR Comparison, and Honest Boundaries</h2>
+
+    <p>All native numbers below come directly from <code>docs/benchmarks.md</code> on an Intel Core Ultra 9 275HX (Windows 11 x86-64, GCC 16.2.0 MinGW-w64, pinned to 6 logical CPUs). The real-world corpus consists of four full ERA5 arrays (<code>temp</code>, <code>dew</code>, <code>windu</code>, <code>windv</code>), each shaped <code>721&times;1440&times;504</code> (<code>8,372,367,360</code> bytes raw Float32 total). Because those fields originated as scaled <code>int16</code> values (temperature divided by 20, others by 10), both error-bounded and exact modes represent a favorable real-world case for fixed-point structure.</p>
+
+    <div class="table-title">Table 1: Four-field summary (8.37 GB raw Float32) and 2 m temperature timings</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Profile</th>
+            <th class="num">Four files (B)</th>
+            <th class="num">Ratio</th>
+            <th class="num">Temp (B)</th>
+            <th class="num">Enc 6T</th>
+            <th class="num">Dec 1T</th>
+            <th class="num">Dec 6T</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>fast</code> (0.25)</td>
+            <td class="num">156,796,188</td>
+            <td class="num">53.40&times;</td>
+            <td class="num">35,042,828</td>
+            <td class="num">0.968 s</td>
+            <td class="num">4.32 GB/s</td>
+            <td class="num">18.52 GB/s</td>
+          </tr>
+          <tr class="highlight">
+            <td><code>balanced</code> (0.25)</td>
+            <td class="num">152,531,911</td>
+            <td class="num">54.89&times;</td>
+            <td class="num">33,887,815</td>
+            <td class="num">1.063 s</td>
+            <td class="num">4.11 GB/s</td>
+            <td class="num">17.21 GB/s</td>
+          </tr>
+          <tr>
+            <td><code>compact</code> (0.25)</td>
+            <td class="num">148,618,359</td>
+            <td class="num">56.33&times;</td>
+            <td class="num">32,867,717</td>
+            <td class="num">6.820 s</td>
+            <td class="num">4.75 GB/s</td>
+            <td class="num">19.74 GB/s</td>
+          </tr>
+          <tr>
+            <td><code>lossless</code> (0.00)</td>
+            <td class="num">590,855,867</td>
+            <td class="num">14.17&times;</td>
+            <td class="num">154,621,194</td>
+            <td class="num">2.698 s</td>
+            <td class="num">2.06 GB/s</td>
+            <td class="num">10.19 GB/s</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>To keep the comparison fair, <code>tools/compare_sperr.cpp</code> runs paired CPU trials against OpenMP-enabled <strong>SPERR 0.8.5</strong> (mode 3, preferred chunks <code>256&sup3;</code>) on the identical <code>523,272,960</code>-sample temperature array, allocating a <em>fresh</em> output buffer on every timed decode and verifying every single sample against the source. Values are median wall seconds over five randomized rounds after warm-up.</p>
+
+    <div class="table-title">Table 2: Paired CPU comparison against SPERR 0.8.5 (2 m temperature, fresh allocation)</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Method</th>
+            <th class="num">Bound</th>
+            <th class="num">Bytes</th>
+            <th class="num">RMSE</th>
+            <th class="num">Signed mean</th>
+            <th class="num">Enc 6T</th>
+            <th class="num">Dec 1T</th>
+            <th class="num">Dec 6T</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>SPERR 0.8.5</td>
+            <td class="num">0.25</td>
+            <td class="num">51,525,167</td>
+            <td class="num">0.065543</td>
+            <td class="num">&minus;0.00000343</td>
+            <td class="num">5.550 s</td>
+            <td class="num">11.983 s</td>
+            <td class="num">4.305 s</td>
+          </tr>
+          <tr class="highlight">
+            <td>GridFurl <code>balanced</code></td>
+            <td class="num">0.25</td>
+            <td class="num">33,887,815</td>
+            <td class="num">0.101464</td>
+            <td class="num">+0.00020197</td>
+            <td class="num">1.226 s</td>
+            <td class="num">0.967 s</td>
+            <td class="num">0.195 s</td>
+          </tr>
+          <tr>
+            <td>GridFurl <code>balanced-tight</code></td>
+            <td class="num">0.15</td>
+            <td class="num">50,907,716</td>
+            <td class="num">0.064900</td>
+            <td class="num">+0.00056765</td>
+            <td class="num">1.602 s</td>
+            <td class="num">0.907 s</td>
+            <td class="num">0.217 s</td>
+          </tr>
+          <tr>
+            <td>GridFurl <code>compact-tight</code></td>
+            <td class="num">0.15</td>
+            <td class="num">49,656,916</td>
+            <td class="num">0.063147</td>
+            <td class="num">+0.00057018</td>
+            <td class="num">8.436 s</td>
+            <td class="num">0.987 s</td>
+            <td class="num">0.221 s</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout warn">
+      <strong>Reading the trade-off honestly:</strong> At the same <code>0.25</code> pointwise bound, GridFurl <code>balanced</code> takes <strong>34.23% fewer bytes</strong> and decodes <strong>12.39&times; faster (1T) / 22.08&times; faster (6T)</strong>. However, SPERR delivers significantly lower RMSE (<code>0.0655</code> vs <code>0.1015</code>) and much smaller absolute mean bias. Tightening GridFurl to <code>0.15</code> (chosen after inspecting the same field) matches RMSE (<code>0.0649</code> vs <code>0.0655</code>) while staying <strong>1.20% smaller</strong> and decoding <strong>19.83&times; faster at 6T</strong>, though signed mean bias remains higher. Only one array and one SPERR configuration were tested.
+    </div>
+
+    <p>In browser delivery tests (<code>tools/bench_web.mjs</code>, Node.js v24.14.1 with an in-memory Blob adapter, excluding network latency), querying 512 random locations for all 504 time steps on the <code>balanced</code> temperature field fetched an <code>87,561</code>-byte prefix once, then a median <strong><code>10,627.5</code> bytes</strong> per location (p95 <code>52,901</code> B) in <strong><code>0.828 ms</code></strong> (p95 <code>1.424 ms</code>). On native CPU, random in-memory tile locate-and-decode averaged <strong><code>66.6 &mu;s</code></strong> median (p95 <code>181.1 &mu;s</code>).</p>
+
+    <div class="table-title">Table 3: Domain-agnostic synthetic checks (<code>balanced</code>, <code>tools/example_bench.py</code>)</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Synthetic input</th>
+            <th>Shape</th>
+            <th class="num">Bound</th>
+            <th class="num">Bytes</th>
+            <th class="num">Ratio</th>
+            <th class="num">Nonfinite</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>triangle</code> (1D signal)</td>
+            <td><code>1&times;1&times;131071</code></td>
+            <td class="num">0.01</td>
+            <td class="num">21,596</td>
+            <td class="num">24.28&times;</td>
+            <td class="num">0</td>
+          </tr>
+          <tr>
+            <td><code>surface</code> (2D field)</td>
+            <td><code>1&times;769&times;1281</code></td>
+            <td class="num">0.10</td>
+            <td class="num">5,431</td>
+            <td class="num">725.53&times;</td>
+            <td class="num">0</td>
+          </tr>
+          <tr>
+            <td><code>measurements</code> (3D lossy)</td>
+            <td><code>97&times;193&times;120</code></td>
+            <td class="num">0.25</td>
+            <td class="num">21,974</td>
+            <td class="num">408.94&times;</td>
+            <td class="num">0</td>
+          </tr>
+          <tr>
+            <td><code>measurements</code> (3D exact)</td>
+            <td><code>97&times;193&times;120</code></td>
+            <td class="num">0.00</td>
+            <td class="num">125,464</td>
+            <td class="num">71.62&times;</td>
+            <td class="num">0</td>
+          </tr>
+          <tr>
+            <td><code>sparse</code> (3D w/ NaN mask)</td>
+            <td><code>97&times;193&times;120</code></td>
+            <td class="num">0.25</td>
+            <td class="num">28,211</td>
+            <td class="num">318.53&times;</td>
+            <td class="num">99,000</td>
+          </tr>
+          <tr>
+            <td><code>random_words</code> (raw fallback)</td>
+            <td><code>1&times;1024&times;1024</code></td>
+            <td class="num">0.00</td>
+            <td class="num">4,194,520</td>
+            <td class="num">1.00&times;</td>
+            <td class="num">0</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Where GridFurl does <em>not</em> fit</h3>
+    <ul>
+      <li><strong>High-entropy / noisy unscaled floats:</strong> In exact mode, incompressible Float32 noise falls back cleanly to raw tiled storage (<code>+216 B</code> total overhead on 4 MB in <code>random_words</code>) rather than expanding arbitrarily—but won't shrink it either.</li>
+      <li><strong>Streaming encoding:</strong> The v0.1.0 encoder operates in memory; very large out-of-core volumes need to be split or encoded per chunk.</li>
+      <li><strong>Long-term archival stability:</strong> GFZ v1 is still an experimental engineering preview. Keep original sources for archival storage.</li>
+      <li><strong>Metric-sensitive downstream jobs:</strong> A pointwise absolute bound guarantees per-sample error, not error in spatial gradients, integrals, or rankings—validate downstream quantities separately. Also note that the ERA5 set was used for tuning, so benchmark your own arrays before picking a profile.</li>
+    </ul>
+
+    <h2>6. Production Case Study &amp; Try It</h2>
+
+    <div class="case-box">
+      <p>The first public production application built on GridFurl is <strong><a href="https://comfortearth.org/">Comfort Earth</a></strong>, a zero-backend WebGL 2 globe that scores outdoor thermal comfort across 12,140 cities directly in the browser. Static files behind Cloudflare serve 20 years (2006–2025) of global <code>0.25&deg;</code> annual UTCI distributions in <strong><code>2.55 MB</code></strong> (paired with a <code>335 KB</code> <code>1&deg;</code> startup preview, <code>98 KB</code> PM2.5, and <code>178 KB</code> rain). Clicking anywhere on land streams the remaining 49 climate fields, 8,280 local chart blocks, and 3,854 terrain blocks over HTTP 206 byte ranges with no application server.</p>
+    </div>
+
+    <p>That said, climate is just one workload. Anything that looks like a regular 1D, 2D, or 3D <code>Float32</code> array—simulation snapshots, terrain/bathymetry grids, volumetric data, or scaled sensor matrices—can drop into the same C library, NumPy binding, CLI, or 6.5 KB browser reader.</p>
+
+    <div class="links-grid">
+      <a class="link-card" href="https://github.com/lisiqi1983/GridFurl">
+        <strong>GridFurl on GitHub</strong>
+        <span>C++17 encoder/decoder, C API, Python/NumPy bindings, Apache-2.0</span>
+      </a>
+      <a class="link-card" href="https://github.com/lisiqi1983/GridFurl/releases/download/v0.1.0/GridFurl-0.1.0.html">
+        <strong>Offline HTML Viewer (v0.1.0)</strong>
+        <span>Inspect a local .gfz file, decoded values &amp; pointwise error in-browser</span>
+      </a>
+      <a class="link-card" href="https://comfortearth.org/">
+        <strong>Comfort Earth (Live Case Study)</strong>
+        <span>Browser-side HTTP 206 streaming over global Float32 grids</span>
+      </a>
+      <a class="link-card" href="https://github.com/lisiqi1983/comfort-earth">
+        <strong>comfort-earth Source</strong>
+        <span>WebGL shaders, scoring formulas &amp; open data pipeline</span>
+      </a>
+    </div>
+
+    <footer>
+      GridFurl v0.1.0 &bull; Licensed under Apache-2.0 &bull; Draft specification: <a href="https://github.com/lisiqi1983/GridFurl/blob/main/docs/format.md">GFZ v1</a> &bull; Full benchmark data &amp; reproduction scripts: <a href="https://github.com/lisiqi1983/GridFurl/blob/main/docs/benchmarks.md">docs/benchmarks.md</a>.
+    </footer>
+  </main>
+</body>
+</html>
